@@ -443,23 +443,24 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "tokens": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/AdminBotApiTokenView"
-                      }
+                    "allowed": {
+                      "type": "boolean"
                     },
                     "token_role": {
                       "type": "string",
                       "const": "power_user"
                     },
-                    "allowed": {
-                      "type": "boolean"
+                    "tokens": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminBotApiTokenView"
+                      }
                     }
                   },
                   "required": [
-                    "tokens",
-                    "allowed"
+                    "allowed",
+                    "token_role",
+                    "tokens"
                   ],
                   "additionalProperties": true
                 }
@@ -2371,7 +2372,8 @@
                                 "member",
                                 "admin",
                                 "external_collaborator",
-                                "trial"
+                                "trial",
+                                "maintainer"
                               ]
                             }
                           },
@@ -11508,7 +11510,8 @@
                       "member",
                       "admin",
                       "external_collaborator",
-                      "trial"
+                      "trial",
+                      "maintainer"
                     ]
                   },
                   "collaborator_subgroup": {
@@ -11687,6 +11690,9 @@
                   "correspondence_email": {
                     "type": "string"
                   },
+                  "gmail_forwarding_address": {
+                    "type": "string"
+                  },
                   "dcs_username": {
                     "type": "string"
                   },
@@ -11835,6 +11841,9 @@
                     "type": "string"
                   },
                   "last_seen_at": {
+                    "type": "string"
+                  },
+                  "last_cli_at": {
                     "type": "string"
                   },
                   "availability": {
@@ -13450,10 +13459,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "id": {
+                          "name": {
                             "type": "string"
                           },
-                          "name": {
+                          "id": {
                             "type": "string"
                           },
                           "hours_per_week": {
@@ -13473,8 +13482,8 @@
                           }
                         },
                         "required": [
-                          "id",
-                          "name"
+                          "name",
+                          "id"
                         ],
                         "additionalProperties": true
                       }
@@ -13671,7 +13680,8 @@
                               "member",
                               "admin",
                               "external_collaborator",
-                              "trial"
+                              "trial",
+                              "maintainer"
                             ]
                           },
                           "id": {
@@ -14187,10 +14197,13 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "name": {
+                            "type": "string"
+                          },
                           "id": {
                             "type": "string"
                           },
-                          "name": {
+                          "email": {
                             "type": "string"
                           },
                           "preferred_name": {
@@ -14224,9 +14237,6 @@
                             "type": "boolean"
                           },
                           "slack_stop_at": {
-                            "type": "string"
-                          },
-                          "email": {
                             "type": "string"
                           },
                           "calendar_email": {
@@ -14429,6 +14439,9 @@
                           "correspondence_email": {
                             "type": "string"
                           },
+                          "gmail_forwarding_address": {
+                            "type": "string"
+                          },
                           "dcs_username": {
                             "type": "string"
                           },
@@ -14579,6 +14592,9 @@
                           "last_seen_at": {
                             "type": "string"
                           },
+                          "last_cli_at": {
+                            "type": "string"
+                          },
                           "availability": {
                             "type": "array",
                             "items": {
@@ -14633,7 +14649,8 @@
                               "member",
                               "admin",
                               "external_collaborator",
-                              "trial"
+                              "trial",
+                              "maintainer"
                             ]
                           },
                           "access": {
@@ -14671,8 +14688,8 @@
                           }
                         },
                         "required": [
-                          "id",
                           "name",
+                          "id",
                           "privilege_level",
                           "access",
                           "created_at",
@@ -17688,10 +17705,15 @@
                     {
                       "type": "object",
                       "properties": {
+                        "urgent_notice_error": {
+                          "type": "string"
+                        },
+                        "urgent_notified": {
+                          "type": "boolean"
+                        },
                         "request_id": {
                           "type": "string"
                         },
-                        "tracking_error": {},
                         "submitted": {
                           "type": "boolean"
                         }
@@ -17705,10 +17727,15 @@
                     {
                       "type": "object",
                       "properties": {
+                        "urgent_notice_error": {
+                          "type": "string"
+                        },
+                        "urgent_notified": {
+                          "type": "boolean"
+                        },
                         "tracking_error": {
                           "type": "string"
                         },
-                        "request_id": {},
                         "submitted": {
                           "type": "boolean"
                         }
@@ -17746,6 +17773,96 @@
                   },
                   "required": [
                     "error"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Authentication, authorization, validation, policy, or connector error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/logistics/urgent-signatures/run": {
+      "post": {
+        "operationId": "post-logistics-urgent-signatures-run",
+        "summary": "POST /logistics/urgent-signatures/run",
+        "tags": [
+          "logistics"
+        ],
+        "x-source": "src/api/routes/logistics.ts",
+        "parameters": [
+          {
+            "name": "send",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Successful service result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "recipient": {
+                      "type": "string"
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "type": "string"
+                    },
+                    "notified": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "request_id": {
+                            "type": "string"
+                          },
+                          "member_name": {
+                            "type": "string"
+                          },
+                          "deadline_at": {
+                            "type": "string"
+                          },
+                          "days_until": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "request_id",
+                          "member_name",
+                          "deadline_at",
+                          "days_until"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "dry_run",
+                    "notified"
                   ],
                   "additionalProperties": true
                 }
@@ -18147,6 +18264,7 @@
                               "lab_member.id_changed",
                               "lab_member.login_email_changed",
                               "lab_member.deleted",
+                              "lab_member.maintainers_bootstrapped",
                               "lab_members.purged_without_email",
                               "lab_member_request.submitted",
                               "lab_member_request.edited",
@@ -18183,6 +18301,8 @@
                               "rec_letter_channel.swept",
                               "reference_check.pdf_checked",
                               "rec_letter_reminders.swept",
+                              "urgent_signature.notified",
+                              "urgent_signature.swept",
                               "professor_digest.swept",
                               "rec_letter_overdue.swept",
                               "papermentor.upload_requested",
@@ -20866,18 +20986,171 @@
                         "type": "string"
                       }
                     },
+                    "dormant_escalated": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "member_id": {
+                            "type": "string"
+                          },
+                          "notifications": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "member_id",
+                          "notifications"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
                     "skipped": {
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/AdminBotMemberNudgeSkip"
                       }
+                    },
+                    "flagged": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "member_id": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string"
+                          },
+                          "problem": {
+                            "type": "string",
+                            "enum": [
+                              "malformed",
+                              "trailing_dot"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "member_id",
+                          "address",
+                          "problem"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "unclassified": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "enforced": {
+                      "type": "boolean"
+                    },
+                    "preview": {
+                      "type": "object",
+                      "properties": {
+                        "would_remind": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "member_id": {
+                                "type": "string"
+                              },
+                              "audience": {
+                                "type": "string",
+                                "enum": [
+                                  "interviewee",
+                                  "acquaintance",
+                                  "alumni",
+                                  "part_time",
+                                  "full",
+                                  "coauthor-major",
+                                  "own-pace-advisee",
+                                  "coauthor-minor",
+                                  "disappearing-coauthor",
+                                  "coauthor-discussant-or-designer",
+                                  "slightly-better-than-emails",
+                                  "external-prof",
+                                  "benefit-partner",
+                                  "benefit-direct-relative",
+                                  "adminbot-admin",
+                                  "adminbot-developer",
+                                  "mailing-list"
+                                ]
+                              },
+                              "channel": {
+                                "type": "string",
+                                "enum": [
+                                  "email",
+                                  "slack"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "member_id",
+                              "audience",
+                              "channel"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        "would_escalate": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "member_id": {
+                                "type": "string"
+                              },
+                              "audience": {
+                                "type": "string",
+                                "enum": [
+                                  "interviewee",
+                                  "acquaintance",
+                                  "alumni",
+                                  "part_time",
+                                  "full",
+                                  "coauthor-major",
+                                  "own-pace-advisee",
+                                  "coauthor-minor",
+                                  "disappearing-coauthor",
+                                  "coauthor-discussant-or-designer",
+                                  "slightly-better-than-emails",
+                                  "external-prof",
+                                  "benefit-partner",
+                                  "benefit-direct-relative",
+                                  "adminbot-admin",
+                                  "adminbot-developer",
+                                  "mailing-list"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "member_id",
+                              "audience"
+                            ],
+                            "additionalProperties": true
+                          }
+                        }
+                      },
+                      "required": [
+                        "would_remind",
+                        "would_escalate"
+                      ],
+                      "additionalProperties": true
                     }
                   },
                   "required": [
                     "reminded",
                     "escalated",
                     "dormant",
-                    "skipped"
+                    "dormant_escalated",
+                    "skipped",
+                    "flagged",
+                    "unclassified",
+                    "enforced"
                   ],
                   "additionalProperties": true
                 }
@@ -23213,11 +23486,15 @@
                               "profile_field",
                               "alumni_slack_invite",
                               "dormant_account",
+                              "engagement_reminder",
+                              "engagement_escalation",
                               "onboarding_followup",
+                              "long_term_reminder",
                               "workshop_nudge",
                               "pi_review",
                               "pi_review_ack",
                               "rec_letter_reminder",
+                              "urgent_signature",
                               "professor_digest",
                               "rec_letter_overdue",
                               "email_review",
@@ -24330,6 +24607,7 @@
                         "join_form.classify",
                         "logistics.send_signed_document",
                         "logistics.rec_letter_reminder",
+                        "logistics.urgent_signature_notice",
                         "professor.escalation_digest",
                         "logistics.rec_letter_overdue_check",
                         "email_review.resolve",
@@ -24540,7 +24818,8 @@
                               "member",
                               "admin",
                               "external_collaborator",
-                              "trial"
+                              "trial",
+                              "maintainer"
                             ]
                           }
                         },
@@ -33392,11 +33671,15 @@
                         "profile_field",
                         "alumni_slack_invite",
                         "dormant_account",
+                        "engagement_reminder",
+                        "engagement_escalation",
                         "onboarding_followup",
+                        "long_term_reminder",
                         "workshop_nudge",
                         "pi_review",
                         "pi_review_ack",
                         "rec_letter_reminder",
+                        "urgent_signature",
                         "professor_digest",
                         "rec_letter_overdue",
                         "email_review",
@@ -33825,6 +34108,7 @@
                       "join_form.classify",
                       "logistics.send_signed_document",
                       "logistics.rec_letter_reminder",
+                      "logistics.urgent_signature_notice",
                       "professor.escalation_digest",
                       "logistics.rec_letter_overdue_check",
                       "email_review.resolve",
@@ -36334,6 +36618,19 @@
                     "type": "array",
                     "items": {
                       "$ref": "#/components/schemas/AdminBotVenueSource"
+                    }
+                  },
+                  "engagement_policy": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "activeness_enabled": {
+                    "type": "boolean"
+                  },
+                  "activeness_exempt_member_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
                     }
                   }
                 },
@@ -39624,6 +39921,7 @@
               "join_form.classify",
               "logistics.send_signed_document",
               "logistics.rec_letter_reminder",
+              "logistics.urgent_signature_notice",
               "professor.escalation_digest",
               "logistics.rec_letter_overdue_check",
               "email_review.resolve",
@@ -39846,6 +40144,7 @@
               "lab_member.id_changed",
               "lab_member.login_email_changed",
               "lab_member.deleted",
+              "lab_member.maintainers_bootstrapped",
               "lab_members.purged_without_email",
               "lab_member_request.submitted",
               "lab_member_request.edited",
@@ -39882,6 +40181,8 @@
               "rec_letter_channel.swept",
               "reference_check.pdf_checked",
               "rec_letter_reminders.swept",
+              "urgent_signature.notified",
+              "urgent_signature.swept",
               "professor_digest.swept",
               "rec_letter_overdue.swept",
               "papermentor.upload_requested",
@@ -40228,10 +40529,13 @@
       "AdminBotLabMember": {
         "type": "object",
         "properties": {
+          "name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
-          "name": {
+          "email": {
             "type": "string"
           },
           "preferred_name": {
@@ -40265,9 +40569,6 @@
             "type": "boolean"
           },
           "slack_stop_at": {
-            "type": "string"
-          },
-          "email": {
             "type": "string"
           },
           "calendar_email": {
@@ -40470,6 +40771,9 @@
           "correspondence_email": {
             "type": "string"
           },
+          "gmail_forwarding_address": {
+            "type": "string"
+          },
           "dcs_username": {
             "type": "string"
           },
@@ -40620,6 +40924,9 @@
           "last_seen_at": {
             "type": "string"
           },
+          "last_cli_at": {
+            "type": "string"
+          },
           "availability": {
             "type": "array",
             "items": {
@@ -40674,7 +40981,8 @@
               "member",
               "admin",
               "external_collaborator",
-              "trial"
+              "trial",
+              "maintainer"
             ]
           },
           "access": {
@@ -40700,8 +41008,8 @@
           }
         },
         "required": [
-          "id",
           "name",
+          "id",
           "privilege_level",
           "access",
           "created_at",
@@ -41389,10 +41697,10 @@
       "AdminBotBadgeDefinition": {
         "type": "object",
         "properties": {
-          "id": {
+          "name": {
             "type": "string"
           },
-          "name": {
+          "id": {
             "type": "string"
           },
           "category": {
@@ -41421,8 +41729,8 @@
           }
         },
         "required": [
-          "id",
           "name",
+          "id",
           "category",
           "description",
           "family_key",
@@ -43118,10 +43426,13 @@
       "AdminBotLabMemberView": {
         "type": "object",
         "properties": {
+          "name": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
-          "name": {
+          "email": {
             "type": "string"
           },
           "preferred_name": {
@@ -43155,9 +43466,6 @@
             "type": "boolean"
           },
           "slack_stop_at": {
-            "type": "string"
-          },
-          "email": {
             "type": "string"
           },
           "calendar_email": {
@@ -43360,6 +43668,9 @@
           "correspondence_email": {
             "type": "string"
           },
+          "gmail_forwarding_address": {
+            "type": "string"
+          },
           "dcs_username": {
             "type": "string"
           },
@@ -43508,6 +43819,9 @@
             "type": "string"
           },
           "last_seen_at": {
+            "type": "string"
+          },
+          "last_cli_at": {
             "type": "string"
           },
           "availability": {
@@ -43564,7 +43878,8 @@
               "member",
               "admin",
               "external_collaborator",
-              "trial"
+              "trial",
+              "maintainer"
             ]
           },
           "access": {
@@ -43596,8 +43911,8 @@
           }
         },
         "required": [
-          "id",
           "name",
+          "id",
           "privilege_level",
           "access",
           "created_at",
@@ -43608,20 +43923,24 @@
       "AdminBotLabMemberSummary": {
         "type": "object",
         "properties": {
+          "name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
           "privilege_level": {
             "type": "string",
             "enum": [
               "member",
               "admin",
               "external_collaborator",
-              "trial"
+              "trial",
+              "maintainer"
             ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
           },
           "preferred_name": {
             "type": "string"
@@ -43654,9 +43973,6 @@
             "type": "boolean"
           },
           "slack_stop_at": {
-            "type": "string"
-          },
-          "email": {
             "type": "string"
           },
           "calendar_email": {
@@ -43859,6 +44175,9 @@
           "correspondence_email": {
             "type": "string"
           },
+          "gmail_forwarding_address": {
+            "type": "string"
+          },
           "dcs_username": {
             "type": "string"
           },
@@ -44007,6 +44326,9 @@
             "type": "string"
           },
           "last_seen_at": {
+            "type": "string"
+          },
+          "last_cli_at": {
             "type": "string"
           },
           "availability": {
@@ -44093,9 +44415,9 @@
           }
         },
         "required": [
-          "privilege_level",
-          "id",
           "name",
+          "id",
+          "privilege_level",
           "created_at",
           "updated_at"
         ],
@@ -44176,7 +44498,8 @@
               "member",
               "admin",
               "external_collaborator",
-              "trial"
+              "trial",
+              "maintainer"
             ]
           },
           "collaborator_subgroup": {
@@ -44355,6 +44678,9 @@
           "correspondence_email": {
             "type": "string"
           },
+          "gmail_forwarding_address": {
+            "type": "string"
+          },
           "dcs_username": {
             "type": "string"
           },
@@ -44503,6 +44829,9 @@
             "type": "string"
           },
           "last_seen_at": {
+            "type": "string"
+          },
+          "last_cli_at": {
             "type": "string"
           },
           "availability": {
@@ -46312,16 +46641,6 @@
           "id": {
             "type": "string"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "withdrawn",
-              "declined",
-              "completed",
-              "submitted",
-              "in_progress"
-            ]
-          },
           "member_id": {
             "type": "string"
           },
@@ -46331,6 +46650,16 @@
               "document_signature",
               "recommendation_letters",
               "book_meeting"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "withdrawn",
+              "declined",
+              "completed",
+              "submitted",
+              "in_progress"
             ]
           },
           "updated_at": {
@@ -46399,9 +46728,9 @@
         },
         "required": [
           "id",
-          "status",
           "member_id",
           "kind",
+          "status",
           "updated_at",
           "member_name",
           "submitted_at"
@@ -48566,7 +48895,8 @@
               "member",
               "admin",
               "external_collaborator",
-              "trial"
+              "trial",
+              "maintainer"
             ]
           },
           "member_type": {
@@ -48617,6 +48947,12 @@
           },
           "activity": {
             "$ref": "#/components/schemas/AdminBotMemberActivityCounts"
+          },
+          "last_cli_at": {
+            "type": "string"
+          },
+          "engagement": {
+            "$ref": "#/components/schemas/AdminBotMemberEngagement"
           }
         },
         "required": [
@@ -48673,6 +49009,32 @@
           "logins",
           "profile_edits",
           "paper_updates"
+        ],
+        "additionalProperties": true
+      },
+      "AdminBotMemberEngagement": {
+        "type": "object",
+        "properties": {
+          "last_active_at": {
+            "type": "string"
+          },
+          "last_channel": {
+            "type": "string",
+            "enum": [
+              "slack",
+              "web_login",
+              "web_seen",
+              "cli",
+              "self_edit"
+            ]
+          },
+          "channels": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "channels"
         ],
         "additionalProperties": true
       },
@@ -51341,10 +51703,10 @@
       "OpportunityWire": {
         "type": "object",
         "properties": {
-          "id": {
+          "name": {
             "type": "string"
           },
-          "name": {
+          "id": {
             "type": "string"
           },
           "status": {
@@ -51424,8 +51786,8 @@
           }
         },
         "required": [
-          "id",
           "name",
+          "id",
           "status",
           "category",
           "deadline_aoe"
@@ -52961,10 +53323,10 @@
           "name": {
             "type": "string"
           },
-          "avatar_url": {
+          "member_id": {
             "type": "string"
           },
-          "member_id": {
+          "avatar_url": {
             "type": "string"
           },
           "attending": {
@@ -54409,6 +54771,7 @@
               "join_form.classify",
               "logistics.send_signed_document",
               "logistics.rec_letter_reminder",
+              "logistics.urgent_signature_notice",
               "professor.escalation_digest",
               "logistics.rec_letter_overdue_check",
               "email_review.resolve",
@@ -54498,15 +54861,6 @@
           "id": {
             "type": "string"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "executed",
-              "pending",
-              "approved",
-              "rejected"
-            ]
-          },
           "type": {
             "type": "string",
             "enum": [
@@ -54542,6 +54896,7 @@
               "join_form.classify",
               "logistics.send_signed_document",
               "logistics.rec_letter_reminder",
+              "logistics.urgent_signature_notice",
               "professor.escalation_digest",
               "logistics.rec_letter_overdue_check",
               "email_review.resolve",
@@ -54568,6 +54923,15 @@
               "sheet.update_cells",
               "sheet.append_rows",
               "slides.sync_working_groups"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "executed",
+              "pending",
+              "approved",
+              "rejected"
             ]
           },
           "summary": {
@@ -54616,8 +54980,8 @@
         },
         "required": [
           "id",
-          "status",
           "type",
+          "status",
           "summary",
           "payload_hash",
           "created_at",
@@ -56015,6 +56379,19 @@
               "$ref": "#/components/schemas/AdminBotVenueSource"
             }
           },
+          "engagement_policy": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "activeness_enabled": {
+            "type": "boolean"
+          },
+          "activeness_exempt_member_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "updated_at": {
             "type": "string"
           }
@@ -56151,6 +56528,19 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdminBotVenueSource"
+            }
+          },
+          "engagement_policy": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "activeness_enabled": {
+            "type": "boolean"
+          },
+          "activeness_exempt_member_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },

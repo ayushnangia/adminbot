@@ -2676,6 +2676,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/logistics/urgent-signatures/run": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** POST /logistics/urgent-signatures/run */
+    post: operations["post-logistics-urgent-signatures-run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/m/{m_id}": {
     parameters: {
       query?: never;
@@ -6247,6 +6264,7 @@ export interface components {
         | "join_form.classify"
         | "logistics.send_signed_document"
         | "logistics.rec_letter_reminder"
+        | "logistics.urgent_signature_notice"
         | "professor.escalation_digest"
         | "logistics.rec_letter_overdue_check"
         | "email_review.resolve"
@@ -6357,6 +6375,7 @@ export interface components {
         | "lab_member.id_changed"
         | "lab_member.login_email_changed"
         | "lab_member.deleted"
+        | "lab_member.maintainers_bootstrapped"
         | "lab_members.purged_without_email"
         | "lab_member_request.submitted"
         | "lab_member_request.edited"
@@ -6393,6 +6412,8 @@ export interface components {
         | "rec_letter_channel.swept"
         | "reference_check.pdf_checked"
         | "rec_letter_reminders.swept"
+        | "urgent_signature.notified"
+        | "urgent_signature.swept"
         | "professor_digest.swept"
         | "rec_letter_overdue.swept"
         | "papermentor.upload_requested"
@@ -6617,8 +6638,9 @@ export interface components {
       [key: string]: unknown;
     };
     AdminBotLabMember: {
-      id: string;
       name: string;
+      id: string;
+      email?: string;
       preferred_name?: string;
       member_type?: string;
       test_onboard_batch?: number;
@@ -6632,7 +6654,6 @@ export interface components {
       };
       do_not_contact?: boolean;
       slack_stop_at?: string;
-      email?: string;
       calendar_email?: string;
       slack_user_id?: string;
       merch_requests?: string;
@@ -6696,6 +6717,7 @@ export interface components {
       birthday?: string;
       whatsapp?: string;
       correspondence_email?: string;
+      gmail_forwarding_address?: string;
       dcs_username?: string;
       former_member_ids?: string[];
       alternate_emails?: string[];
@@ -6739,6 +6761,7 @@ export interface components {
       location_permission?: "granted" | "denied" | "dismissed";
       location_permission_at?: string;
       last_seen_at?: string;
+      last_cli_at?: string;
       availability?: components["schemas"]["AdminBotAvailabilityRow"][];
       time_off?: components["schemas"]["AdminBotTimeOffRow"][];
       milestones?: components["schemas"]["AdminBotMemberMilestone"][];
@@ -6750,7 +6773,7 @@ export interface components {
       cv_snapshot?: components["schemas"]["AdminBotCvSnapshot"];
       availability_updated_at?: string;
       /** @enum {string} */
-      privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       access: components["schemas"]["AdminBotAccessGrant"][];
       onboarding?: components["schemas"]["AdminBotMemberOnboarding"];
       field_provenance?: {
@@ -6994,8 +7017,8 @@ export interface components {
       [key: string]: unknown;
     };
     AdminBotBadgeDefinition: {
-      id: string;
       name: string;
+      id: string;
       category: string;
       description: string;
       criteria_url?: string;
@@ -7522,8 +7545,9 @@ export interface components {
       [key: string]: unknown;
     };
     AdminBotLabMemberView: {
-      id: string;
       name: string;
+      id: string;
+      email?: string;
       preferred_name?: string;
       member_type?: string;
       test_onboard_batch?: number;
@@ -7537,7 +7561,6 @@ export interface components {
       };
       do_not_contact?: boolean;
       slack_stop_at?: string;
-      email?: string;
       calendar_email?: string;
       slack_user_id?: string;
       merch_requests?: string;
@@ -7601,6 +7624,7 @@ export interface components {
       birthday?: string;
       whatsapp?: string;
       correspondence_email?: string;
+      gmail_forwarding_address?: string;
       dcs_username?: string;
       former_member_ids?: string[];
       alternate_emails?: string[];
@@ -7644,6 +7668,7 @@ export interface components {
       location_permission?: "granted" | "denied" | "dismissed";
       location_permission_at?: string;
       last_seen_at?: string;
+      last_cli_at?: string;
       availability?: components["schemas"]["AdminBotAvailabilityRow"][];
       time_off?: components["schemas"]["AdminBotTimeOffRow"][];
       milestones?: components["schemas"]["AdminBotMemberMilestone"][];
@@ -7655,7 +7680,7 @@ export interface components {
       cv_snapshot?: components["schemas"]["AdminBotCvSnapshot"];
       availability_updated_at?: string;
       /** @enum {string} */
-      privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       access: components["schemas"]["AdminBotAccessGrant"][];
       onboarding?: components["schemas"]["AdminBotMemberOnboarding"];
       field_provenance?: {
@@ -7668,10 +7693,11 @@ export interface components {
       [key: string]: unknown;
     };
     AdminBotLabMemberSummary: {
-      /** @enum {string} */
-      privilege_level: "member" | "admin" | "external_collaborator" | "trial";
-      id: string;
       name: string;
+      id: string;
+      email?: string;
+      /** @enum {string} */
+      privilege_level: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       preferred_name?: string;
       member_type?: string;
       test_onboard_batch?: number;
@@ -7685,7 +7711,6 @@ export interface components {
       };
       do_not_contact?: boolean;
       slack_stop_at?: string;
-      email?: string;
       calendar_email?: string;
       slack_user_id?: string;
       merch_requests?: string;
@@ -7749,6 +7774,7 @@ export interface components {
       birthday?: string;
       whatsapp?: string;
       correspondence_email?: string;
+      gmail_forwarding_address?: string;
       dcs_username?: string;
       former_member_ids?: string[];
       alternate_emails?: string[];
@@ -7792,6 +7818,7 @@ export interface components {
       location_permission?: "granted" | "denied" | "dismissed";
       location_permission_at?: string;
       last_seen_at?: string;
+      last_cli_at?: string;
       availability?: components["schemas"]["AdminBotAvailabilityRow"][];
       time_off?: components["schemas"]["AdminBotTimeOffRow"][];
       milestones?: components["schemas"]["AdminBotMemberMilestone"][];
@@ -7843,7 +7870,7 @@ export interface components {
       slack_activity_checked_at?: string;
       slack_deactivated_at?: string;
       /** @enum {string} */
-      privilege_level?: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level?: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       /** @enum {string} */
       collaborator_subgroup?:
         | "interviewee"
@@ -7899,6 +7926,7 @@ export interface components {
       birthday?: string;
       whatsapp?: string;
       correspondence_email?: string;
+      gmail_forwarding_address?: string;
       dcs_username?: string;
       former_member_ids?: string[];
       alternate_emails?: string[];
@@ -7942,6 +7970,7 @@ export interface components {
       location_permission?: "granted" | "denied" | "dismissed";
       location_permission_at?: string;
       last_seen_at?: string;
+      last_cli_at?: string;
       availability?: components["schemas"]["AdminBotAvailabilityRow"][];
       time_off?: components["schemas"]["AdminBotTimeOffRow"][];
       milestones?: components["schemas"]["AdminBotMemberMilestone"][];
@@ -8501,11 +8530,11 @@ export interface components {
     };
     AdminBotLogisticsListRow: {
       id: string;
-      /** @enum {string} */
-      status: "withdrawn" | "declined" | "completed" | "submitted" | "in_progress";
       member_id: string;
       /** @enum {string} */
       kind: "document_signature" | "recommendation_letters" | "book_meeting";
+      /** @enum {string} */
+      status: "withdrawn" | "declined" | "completed" | "submitted" | "in_progress";
       updated_at: string;
       deadline_at?: string;
       member_name: string;
@@ -9183,7 +9212,7 @@ export interface components {
       name: string;
       status?: string;
       /** @enum {string} */
-      privilege_level?: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level?: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       member_type?: string;
       missing_fields?: string[];
       filled_field_count?: number;
@@ -9200,6 +9229,8 @@ export interface components {
       updated_at?: string;
       last_self_edit_at?: string;
       activity?: components["schemas"]["AdminBotMemberActivityCounts"];
+      last_cli_at?: string;
+      engagement?: components["schemas"]["AdminBotMemberEngagement"];
     } & {
       [key: string]: unknown;
     };
@@ -9217,6 +9248,16 @@ export interface components {
       profile_edits: number;
       paper_updates: number;
       last_active_at?: string;
+    } & {
+      [key: string]: unknown;
+    };
+    AdminBotMemberEngagement: {
+      last_active_at?: string;
+      /** @enum {string} */
+      last_channel?: "slack" | "web_login" | "web_seen" | "cli" | "self_edit";
+      channels: {
+        [key: string]: unknown;
+      };
     } & {
       [key: string]: unknown;
     };
@@ -10084,8 +10125,8 @@ export interface components {
       [key: string]: unknown;
     };
     OpportunityWire: {
-      id: string;
       name: string;
+      id: string;
       /** @enum {string} */
       status: "pending" | "approved" | "rejected";
       /** @enum {string} */
@@ -10621,8 +10662,8 @@ export interface components {
     };
     ConferenceRosterWirePerson: {
       name: string;
-      avatar_url?: string;
       member_id?: string;
+      avatar_url?: string;
       /** @enum {string} */
       attending: "unknown" | "yes" | "no";
       attendee_key: string;
@@ -11114,6 +11155,7 @@ export interface components {
         | "join_form.classify"
         | "logistics.send_signed_document"
         | "logistics.rec_letter_reminder"
+        | "logistics.urgent_signature_notice"
         | "professor.escalation_digest"
         | "logistics.rec_letter_overdue_check"
         | "email_review.resolve"
@@ -11164,8 +11206,6 @@ export interface components {
     ProposalSummaryWire: {
       id: string;
       /** @enum {string} */
-      status: "executed" | "pending" | "approved" | "rejected";
-      /** @enum {string} */
       type:
         | "reference.scan"
         | "slack.send_message"
@@ -11199,6 +11239,7 @@ export interface components {
         | "join_form.classify"
         | "logistics.send_signed_document"
         | "logistics.rec_letter_reminder"
+        | "logistics.urgent_signature_notice"
         | "professor.escalation_digest"
         | "logistics.rec_letter_overdue_check"
         | "email_review.resolve"
@@ -11225,6 +11266,8 @@ export interface components {
         | "sheet.update_cells"
         | "sheet.append_rows"
         | "slides.sync_working_groups";
+      /** @enum {string} */
+      status: "executed" | "pending" | "approved" | "rejected";
       summary: string;
       payload_hash: string;
       created_at: string;
@@ -11778,6 +11821,11 @@ export interface components {
       applicant_last_reviewed_at?: string;
       meeting_minimum_minutes?: number;
       venue_sources?: components["schemas"]["AdminBotVenueSource"][];
+      engagement_policy?: {
+        [key: string]: unknown;
+      };
+      activeness_enabled?: boolean;
+      activeness_exempt_member_ids?: string[];
       updated_at: string;
     } & {
       [key: string]: unknown;
@@ -11822,6 +11870,11 @@ export interface components {
       applicant_last_reviewed_at?: string;
       meeting_minimum_minutes?: number;
       venue_sources?: components["schemas"]["AdminBotVenueSource"][];
+      engagement_policy?: {
+        [key: string]: unknown;
+      };
+      activeness_enabled?: boolean;
+      activeness_exempt_member_ids?: string[];
     } & {
       [key: string]: unknown;
     };
@@ -12784,10 +12837,10 @@ export interface operations {
         };
         content: {
           "application/json": {
-            tokens: components["schemas"]["AdminBotApiTokenView"][];
-            /** @constant */
-            token_role?: "power_user";
             allowed: boolean;
+            /** @constant */
+            token_role: "power_user";
+            tokens: components["schemas"]["AdminBotApiTokenView"][];
           } & {
             [key: string]: unknown;
           };
@@ -14084,7 +14137,12 @@ export interface operations {
                   id: string;
                   name: string;
                   /** @enum {string} */
-                  privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+                  privilege_level:
+                    | "member"
+                    | "admin"
+                    | "external_collaborator"
+                    | "trial"
+                    | "maintainer";
                 } & {
                   [key: string]: unknown;
                 };
@@ -19225,7 +19283,7 @@ export interface operations {
           slack_activity_checked_at?: string;
           slack_deactivated_at?: string;
           /** @enum {string} */
-          privilege_level?: "member" | "admin" | "external_collaborator" | "trial";
+          privilege_level?: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
           /** @enum {string} */
           collaborator_subgroup?:
             | "interviewee"
@@ -19281,6 +19339,7 @@ export interface operations {
           birthday?: string;
           whatsapp?: string;
           correspondence_email?: string;
+          gmail_forwarding_address?: string;
           dcs_username?: string;
           former_member_ids?: string[];
           alternate_emails?: string[];
@@ -19324,6 +19383,7 @@ export interface operations {
           location_permission?: "granted" | "denied" | "dismissed";
           location_permission_at?: string;
           last_seen_at?: string;
+          last_cli_at?: string;
           availability?: components["schemas"]["AdminBotAvailabilityRow"][];
           time_off?: components["schemas"]["AdminBotTimeOffRow"][];
           milestones?: components["schemas"]["AdminBotMemberMilestone"][];
@@ -20298,8 +20358,8 @@ export interface operations {
         content: {
           "application/json": {
             members: ({
-              id: string;
               name: string;
+              id: string;
               hours_per_week?: number;
               availability?: components["schemas"]["AdminBotAvailabilityRow"][];
               time_off?: components["schemas"]["AdminBotTimeOffRow"][];
@@ -20429,7 +20489,7 @@ export interface operations {
               can_decide: boolean;
               requested_by_name: string;
               /** @enum {string} */
-              access_level: "member" | "admin" | "external_collaborator" | "trial";
+              access_level: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
               id: string;
               /** @enum {string} */
               status: "pending" | "approved" | "rejected";
@@ -20745,8 +20805,9 @@ export interface operations {
         content: {
           "application/json": {
             members: ({
-              id: string;
               name: string;
+              id: string;
+              email?: string;
               preferred_name?: string;
               member_type?: string;
               test_onboard_batch?: number;
@@ -20760,7 +20821,6 @@ export interface operations {
               };
               do_not_contact?: boolean;
               slack_stop_at?: string;
-              email?: string;
               calendar_email?: string;
               slack_user_id?: string;
               merch_requests?: string;
@@ -20824,6 +20884,7 @@ export interface operations {
               birthday?: string;
               whatsapp?: string;
               correspondence_email?: string;
+              gmail_forwarding_address?: string;
               dcs_username?: string;
               former_member_ids?: string[];
               alternate_emails?: string[];
@@ -20867,6 +20928,7 @@ export interface operations {
               location_permission?: "granted" | "denied" | "dismissed";
               location_permission_at?: string;
               last_seen_at?: string;
+              last_cli_at?: string;
               availability?: components["schemas"]["AdminBotAvailabilityRow"][];
               time_off?: components["schemas"]["AdminBotTimeOffRow"][];
               milestones?: components["schemas"]["AdminBotMemberMilestone"][];
@@ -20878,7 +20940,12 @@ export interface operations {
               cv_snapshot?: components["schemas"]["AdminBotCvSnapshot"];
               availability_updated_at?: string;
               /** @enum {string} */
-              privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+              privilege_level:
+                | "member"
+                | "admin"
+                | "external_collaborator"
+                | "trial"
+                | "maintainer";
               access: components["schemas"]["AdminBotAccessGrant"][];
               onboarding?: components["schemas"]["AdminBotMemberOnboarding"];
               field_provenance?: {
@@ -22723,15 +22790,17 @@ export interface operations {
         content: {
           "application/json":
             | ({
+                urgent_notice_error?: string;
+                urgent_notified?: boolean;
                 request_id: string;
-                tracking_error?: unknown;
                 submitted: boolean;
               } & {
                 [key: string]: unknown;
               })
             | ({
+                urgent_notice_error?: string;
+                urgent_notified?: boolean;
                 tracking_error: string;
-                request_id?: unknown;
                 submitted: boolean;
               } & {
                 [key: string]: unknown;
@@ -22750,6 +22819,54 @@ export interface operations {
             } & {
               [key: string]: unknown;
             };
+          } & {
+            [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Authentication, authorization, validation, policy, or connector error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error?: unknown;
+          };
+        };
+      };
+    };
+  };
+  "post-logistics-urgent-signatures-run": {
+    parameters: {
+      query?: {
+        send?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful service result */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            dry_run: boolean;
+            recipient?: string;
+            subject?: string;
+            body?: string;
+            notified: ({
+              request_id: string;
+              member_name: string;
+              deadline_at: string;
+              days_until: number;
+            } & {
+              [key: string]: unknown;
+            })[];
           } & {
             [key: string]: unknown;
           };
@@ -23000,6 +23117,7 @@ export interface operations {
                 | "lab_member.id_changed"
                 | "lab_member.login_email_changed"
                 | "lab_member.deleted"
+                | "lab_member.maintainers_bootstrapped"
                 | "lab_members.purged_without_email"
                 | "lab_member_request.submitted"
                 | "lab_member_request.edited"
@@ -23036,6 +23154,8 @@ export interface operations {
                 | "rec_letter_channel.swept"
                 | "reference_check.pdf_checked"
                 | "rec_letter_reminders.swept"
+                | "urgent_signature.notified"
+                | "urgent_signature.swept"
                 | "professor_digest.swept"
                 | "rec_letter_overdue.swept"
                 | "papermentor.upload_requested"
@@ -24764,7 +24884,77 @@ export interface operations {
               [key: string]: unknown;
             })[];
             dormant: string[];
+            dormant_escalated: ({
+              member_id: string;
+              notifications: number;
+            } & {
+              [key: string]: unknown;
+            })[];
             skipped: components["schemas"]["AdminBotMemberNudgeSkip"][];
+            flagged: ({
+              member_id: string;
+              address: string;
+              /** @enum {string} */
+              problem: "malformed" | "trailing_dot";
+            } & {
+              [key: string]: unknown;
+            })[];
+            unclassified: string[];
+            enforced: boolean;
+            preview?: {
+              would_remind: ({
+                member_id: string;
+                /** @enum {string} */
+                audience:
+                  | "interviewee"
+                  | "acquaintance"
+                  | "alumni"
+                  | "part_time"
+                  | "full"
+                  | "coauthor-major"
+                  | "own-pace-advisee"
+                  | "coauthor-minor"
+                  | "disappearing-coauthor"
+                  | "coauthor-discussant-or-designer"
+                  | "slightly-better-than-emails"
+                  | "external-prof"
+                  | "benefit-partner"
+                  | "benefit-direct-relative"
+                  | "adminbot-admin"
+                  | "adminbot-developer"
+                  | "mailing-list";
+                /** @enum {string} */
+                channel: "email" | "slack";
+              } & {
+                [key: string]: unknown;
+              })[];
+              would_escalate: ({
+                member_id: string;
+                /** @enum {string} */
+                audience:
+                  | "interviewee"
+                  | "acquaintance"
+                  | "alumni"
+                  | "part_time"
+                  | "full"
+                  | "coauthor-major"
+                  | "own-pace-advisee"
+                  | "coauthor-minor"
+                  | "disappearing-coauthor"
+                  | "coauthor-discussant-or-designer"
+                  | "slightly-better-than-emails"
+                  | "external-prof"
+                  | "benefit-partner"
+                  | "benefit-direct-relative"
+                  | "adminbot-admin"
+                  | "adminbot-developer"
+                  | "mailing-list";
+              } & {
+                [key: string]: unknown;
+              })[];
+            } & {
+              [key: string]: unknown;
+            };
           } & {
             [key: string]: unknown;
           };
@@ -26097,11 +26287,15 @@ export interface operations {
                 | "profile_field"
                 | "alumni_slack_invite"
                 | "dormant_account"
+                | "engagement_reminder"
+                | "engagement_escalation"
                 | "onboarding_followup"
+                | "long_term_reminder"
                 | "workshop_nudge"
                 | "pi_review"
                 | "pi_review_ack"
                 | "rec_letter_reminder"
+                | "urgent_signature"
                 | "professor_digest"
                 | "rec_letter_overdue"
                 | "email_review"
@@ -26771,6 +26965,7 @@ export interface operations {
               | "join_form.classify"
               | "logistics.send_signed_document"
               | "logistics.rec_letter_reminder"
+              | "logistics.urgent_signature_notice"
               | "professor.escalation_digest"
               | "logistics.rec_letter_overdue_check"
               | "email_review.resolve"
@@ -26884,7 +27079,12 @@ export interface operations {
               name: string;
               slack_user_id: string;
               /** @enum {string} */
-              privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+              privilege_level:
+                | "member"
+                | "admin"
+                | "external_collaborator"
+                | "trial"
+                | "maintainer";
             } & {
               [key: string]: unknown;
             })[];
@@ -32072,11 +32272,15 @@ export interface operations {
               | "profile_field"
               | "alumni_slack_invite"
               | "dormant_account"
+              | "engagement_reminder"
+              | "engagement_escalation"
               | "onboarding_followup"
+              | "long_term_reminder"
               | "workshop_nudge"
               | "pi_review"
               | "pi_review_ack"
               | "rec_letter_reminder"
+              | "urgent_signature"
               | "professor_digest"
               | "rec_letter_overdue"
               | "email_review"
@@ -32356,6 +32560,7 @@ export interface operations {
             | "join_form.classify"
             | "logistics.send_signed_document"
             | "logistics.rec_letter_reminder"
+            | "logistics.urgent_signature_notice"
             | "professor.escalation_digest"
             | "logistics.rec_letter_overdue_check"
             | "email_review.resolve"
@@ -33922,6 +34127,11 @@ export interface operations {
           applicant_last_reviewed_at?: string;
           meeting_minimum_minutes?: number;
           venue_sources?: components["schemas"]["AdminBotVenueSource"][];
+          engagement_policy?: {
+            [key: string]: unknown;
+          };
+          activeness_enabled?: boolean;
+          activeness_exempt_member_ids?: string[];
         } & {
           [key: string]: unknown;
         };

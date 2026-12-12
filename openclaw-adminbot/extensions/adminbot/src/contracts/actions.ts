@@ -1,3 +1,4 @@
+import type { AdminBotEngagementPolicyOverrides, AdminBotMemberEngagement } from "./engagement.js";
 import { adminBotOwnerOnlyMemberFields } from "./member-owner-fields.js";
 
 export const adminBotRiskTiers = ["T0", "T1", "T2", "T3", "T4"] as const;
@@ -101,6 +102,10 @@ export const adminBotActionTypes = [
   // recipient is the head professor on file and the body is composed from the request log, so
   // nothing about who it reaches or what it says comes from a caller.
   "logistics.rec_letter_reminder",
+  // A signature request due within a few days, mailed to the head professor as it is filed or by an
+  // on-demand sweep of the requests already on file. Same reasoning as the reminder above: the
+  // recipient is the head professor on file, never a caller-supplied address.
+  "logistics.urgent_signature_notice",
   // The daily escalation digest to the head professor: everything waiting on her, grouped by how
   // urgent it is, repeated until each item is resolved. Its own type for the same reason as the
   // letter reminder above -- it is addressed to that desk about its own queue -- and separate from
@@ -236,9 +241,27 @@ export const adminBotPrivilegeLevels = [
   "trial",
   "member",
   "admin",
+  "maintainer",
 ] as const;
 
 export type AdminBotPrivilegeLevel = (typeof adminBotPrivilegeLevels)[number];
+
+/**
+ * Admin work (papers, nudges, onboarding, calendar, Slack, member fields): admins and maintainers.
+ * Every check that used to read `privilege_level === "admin"` means this.
+ */
+export function adminBotIsAdminOrAbove(level: string | undefined | null): boolean {
+  return level === "admin" || level === "maintainer";
+}
+
+/**
+ * The few powers that could seriously break the lab's records or take an account over: moving
+ * someone's sign-in email, granting or removing privilege, deleting or merging members, viewing as
+ * somebody else. Maintainers only.
+ */
+export function adminBotIsMaintainer(level: string | undefined | null): boolean {
+  return level === "maintainer";
+}
 
 /**
  * The Member Type column's vocabulary, in the spreadsheet's own hyphenated spelling.
@@ -606,7 +629,7 @@ export function adminBotMemberTypeTokens(memberType: string | undefined): string
  * the lab asks of its own people, and asking a coauthor at another university when they are
  * working is both useless and slightly rude.
  */
-export const adminBotFullMemberPrivileges = ["member", "admin"] as const;
+export const adminBotFullMemberPrivileges = ["member", "admin", "maintainer"] as const;
 
 /** Which gap a profile reminder pass chases. See sendMandatoryFieldsReminders. */
 export type AdminBotProfileReminderScope = "profile" | "timeline" | "both";
@@ -880,6 +903,14 @@ export type AdminBotMemberProfileOverviewRow = {
    * say so rather than presenting a floor as a total.
    */
   activity: AdminBotMemberActivityCounts;
+  /** Last authenticated CLI/API-token request. Throttled, so it can trail the real use by minutes. */
+  last_cli_at?: string;
+  /**
+   * The one "is this person around" answer, over every channel (web, CLI, self-edit, Slack). The
+   * dormant sweep reads the same derivation, so the row and the reminder can never disagree about
+   * who has gone quiet.
+   */
+  engagement: AdminBotMemberEngagement;
 };
 
 export type AdminBotMemberActivityCounts = {
@@ -1085,6 +1116,8 @@ export const adminBotStaffOnlyMemberFields = [
   "cv_snapshot",
   "last_login_at",
   "last_seen_at",
+  // When somebody last used an API token: the terminal-side twin of `last_seen_at`.
+  "last_cli_at",
   "compute_access",
   "access_overrides",
   "cli_role",
@@ -1812,6 +1845,8 @@ export type AdminBotLabMemberInput = {
   // `calendar_email` (the Google account invites go to). The roster spreadsheet has one for every
   // member, and it is frequently neither of the other two.
   correspondence_email?: string;
+  /** Gmail destination only when this member opts to forward their DCS mailbox. */
+  gmail_forwarding_address?: string;
   /**
    * The unix account DCS sponsors for this person, e.g. "akim".
    *
@@ -1982,6 +2017,13 @@ export type AdminBotLabMemberInput = {
    * member's map visibility, so the admin coverage panel can say when a stale entry was last here.
    */
   last_seen_at?: string;
+  /**
+   * The last time this member used AdminBot through one of their own API tokens (the CLI, a
+   * script). Stamped by api-tokens.ts `noteUse`, at most every ten minutes, so somebody who lives
+   * in the terminal and never opens the web app still reads as present to the dormant sweep.
+   * System-stamped; never self-editable.
+   */
+  last_cli_at?: string;
   availability?: AdminBotAvailabilityRow[];
   time_off?: AdminBotTimeOffRow[];
   // Dated milestones the member is planning back from. Self-editable like the two lists above.
@@ -2163,6 +2205,12 @@ export type AdminBotSettingsInput = {
   meeting_minimum_minutes?: number;
   /** See AdminBotSettings.venue_sources. */
   venue_sources?: AdminBotVenueSource[];
+  /** See AdminBotSettings.engagement_policy. `{}` goes back to the shipped defaults. */
+  engagement_policy?: AdminBotEngagementPolicyOverrides;
+  /** See AdminBotSettings.activeness_enabled. */
+  activeness_enabled?: boolean;
+  /** See AdminBotSettings.activeness_exempt_member_ids. `[]` clears the list. */
+  activeness_exempt_member_ids?: string[];
 };
 
 /** One member's practice-mode switch. */
@@ -2274,6 +2322,24 @@ export type AdminBotSettings = {
    * so an arbitrary id typed by a member would be a multi-minute job triggered by a typo.
    */
   venue_sources?: AdminBotVenueSource[];
+  /**
+   * The lab's changes to the per-group reminder policy, laid field by field over
+   * `adminBotDefaultEngagementPolicy` (contracts/engagement.ts). Only the differences are stored, so
+   * a default that improves in a later release reaches every group nobody has customized.
+   */
+  engagement_policy?: AdminBotEngagementPolicyOverrides;
+  /**
+   * The lab-wide switch for the activeness sweep (workflows/members/activeness.ts). The sweep acts
+   * live only when this is `true` AND the cron job has ADMINBOT_ACTIVENESS_ENFORCE=1; absent or
+   * `false` leaves it a preview, so a settings row that predates the field cannot turn it on.
+   */
+  activeness_enabled?: boolean;
+  /**
+   * Members the activeness sweep never warns or pauses, by member id. Beats every other rule: an
+   * exempt member who is already paused is let back in on the next run. Admins are exempt by
+   * privilege already, but may be listed too (so removing admin rights later does not expose them).
+   */
+  activeness_exempt_member_ids?: string[];
   updated_at: string;
 };
 
@@ -2892,6 +2958,8 @@ export type AdminBotAuditEvent = {
     // An admin moved a member's sign-in address; carries the old and new address.
     | "lab_member.login_email_changed"
     | "lab_member.deleted"
+    // The startup bootstrap promoted allowlisted admins because the lab had no maintainer.
+    | "lab_member.maintainers_bootstrapped"
     | "lab_members.purged_without_email"
     | "lab_member_request.submitted"
     | "lab_member_request.edited"
@@ -2941,6 +3009,10 @@ export type AdminBotAuditEvent = {
     // sent, naming the address it went to: this is the one mail AdminBot sends that desk, so "did
     // she hear about this letter, and when" has an answer that does not depend on her mailbox.
     | "rec_letter_reminders.swept"
+    // A signature request mailed to the head professor as it was filed, and the on-demand sweep
+    // of requests already on file. Each names the address it went to.
+    | "urgent_signature.notified"
+    | "urgent_signature.swept"
     // One daily escalation digest that was sent, failed, or may have been sent. Quiet runs (off,
     // before the send hour, already sent, nothing due) are not recorded: they happen hourly.
     | "professor_digest.swept"

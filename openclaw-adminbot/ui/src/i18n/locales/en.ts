@@ -2369,6 +2369,14 @@ export const en: TranslationMap = {
       column: "Actually used it",
       counts: "{logins} sign-ins · {edits} profile saves · {papers} paper/slot edits",
       lastActive: "last active {day}",
+      lastActiveVia: "last active {day} · {channel}",
+      channels: {
+        web_login: "web sign-in",
+        web_seen: "web",
+        cli: "CLI",
+        self_edit: "own edit",
+        slack: "Slack",
+      },
       breakdown:
         "{logins} sign-in(s), {edits} profile save(s), {papers} paper-record or presentation-slot edit(s). Last active {lastActive}. Counts come from the audit trail, which is pruned on a rolling window — older activity is not shown, so these are floors.",
       summaryActive: "members have actually used AdminBot",
@@ -2470,10 +2478,17 @@ export const en: TranslationMap = {
       note: "Note for the member",
       notePlaceholder: "Signed and left in your pigeonhole.",
       status: {
-        submitted: "Submitted",
+        submitted: "Requested",
         inProgress: "In progress",
         completed: "Done",
         declined: "Declined",
+        withdrawn: "Withdrawn",
+      },
+      signatureStatus: {
+        submitted: "Waiting for signature",
+        inProgress: "Being signed",
+        completed: "Signed",
+        declined: "Not signed",
         withdrawn: "Withdrawn",
       },
       // Letter requests are named for the letter, not the request. "Submitted" on a signature
@@ -2481,9 +2496,9 @@ export const en: TranslationMap = {
       // letter has gone to the school, which is the one thing it never means -- a letter nobody has
       // written yet showed as "Submitted" and a letter already uploaded showed as "Done".
       recLetterStatus: {
-        submitted: "To submit",
+        submitted: "Letter to send",
         inProgress: "In progress",
-        completed: "Submitted",
+        completed: "Letter sent",
         declined: "Declined",
         withdrawn: "Withdrawn",
       },
@@ -2503,7 +2518,7 @@ export const en: TranslationMap = {
       noMatches: "No requests match these filters.",
       instructions:
         "Letters use the earliest letter deadline, in the entered timezone. Click a column heading to sort or a name to open the full request.",
-      submitted: "Submitted",
+      submitted: "Requested on",
       context: "What it is for",
       signed: "Signed Document",
       download: "Download {name}",
@@ -3117,6 +3132,7 @@ export const en: TranslationMap = {
       hoursPerWeek: "Hours per week on Jinesis projects",
       avatarUrl: "Profile picture",
       correspondenceEmail: "Correspondence email",
+      gmailForwardingAddress: "CS email forwarding to Gmail (optional)",
       whatsapp: "WhatsApp",
       merchRequests: "Merch requests",
       nextPosition: "Next position you're looking for",
@@ -3194,6 +3210,8 @@ export const en: TranslationMap = {
         "Your Gmail (or other Google account). The lab calendar is shared with this address; without it AdminBot uses any Gmail on your profile.",
       correspondenceEmail:
         "This is your official organizational email. Imagine we contact government sectors or external collaborators. Usually you need to be cc’ed via your institutional email.",
+      gmailForwardingAddress:
+        "Fill this only if you want your @cs.toronto.edu mail forwarded to this Gmail address. DCS needs it to prevent forwarded messages from bouncing. Existing account holders should also contact Eugenia directly.",
       github: "A username, link, or note about your GitHub account.",
       linkedin: "Your profile page: linkedin.com/in/username",
       twitter: "Your profile page: x.com/username",
