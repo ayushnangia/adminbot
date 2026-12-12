@@ -71,9 +71,24 @@ The same section can also create a token directly, for a CI job. The token is sh
 `apiTokensAllowed(member)` decides who may have a token. It is checked when a token is created
 and again on every request, so demoting a member stops their tokens at once.
 
-- The default is `privilege_level === "admin"`.
-- `ADMINBOT_API_TOKEN_LEVELS` (comma-separated privilege levels) widens it. For example,
-  `admin,member` opens tokens to every member later. No schema or code change is needed.
+- The default is `privilege_level` of `member`, `admin` or `maintainer`.
+- `ADMINBOT_API_TOKEN_LEVELS` (comma-separated privilege levels) changes it. For example,
+  `admin` limits tokens to admins and maintainers. No schema or code change is needed.
+- Maintainers can always hold tokens, whatever that setting says.
+
+## Admins and maintainers
+
+Both levels run the lab with the same day-to-day rights, on the website and the CLI. A
+maintainer can also do the few things that could take an account or the roster over:
+
+- grant or remove `admin` or `maintainer`, by hand or through a Member Type that implies it,
+- change another member's `email`, `correspondence_email` or `access_overrides`, and move
+  their sign-in email (`POST /lab/members/{id}/email`),
+- rename, merge, purge or delete a member,
+- view the website as another member.
+
+A plain admin is refused these with 403, and nothing is changed. Only a maintainer can make
+someone a maintainer, so the first maintainers are set directly in the database.
 
 ## Who is scoped, and no enrolment step
 
@@ -154,6 +169,9 @@ is unchanged. It cannot:
 
 So a leaked token cannot lock its owner out, act as somebody else or mint more tokens, and
 changing the password revokes every token. Impersonation sessions cannot create tokens.
+
+This holds for a maintainer's token too: a maintainer changes another member's sign-in email on
+the website, not from the CLI.
 
 ## Wildcard token lifetime
 

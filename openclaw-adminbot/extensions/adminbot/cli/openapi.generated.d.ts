@@ -6168,6 +6168,7 @@ export interface components {
         | "lab_member.id_changed"
         | "lab_member.login_email_changed"
         | "lab_member.deleted"
+        | "lab_member.maintainers_bootstrapped"
         | "lab_members.purged_without_email"
         | "lab_member_request.submitted"
         | "lab_member_request.edited"
@@ -6558,7 +6559,7 @@ export interface components {
       cv_snapshot?: components["schemas"]["AdminBotCvSnapshot"];
       availability_updated_at?: string;
       /** @enum {string} */
-      privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       access: components["schemas"]["AdminBotAccessGrant"][];
       onboarding?: components["schemas"]["AdminBotMemberOnboarding"];
       field_provenance?: {
@@ -7465,7 +7466,7 @@ export interface components {
       cv_snapshot?: components["schemas"]["AdminBotCvSnapshot"];
       availability_updated_at?: string;
       /** @enum {string} */
-      privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       access: components["schemas"]["AdminBotAccessGrant"][];
       onboarding?: components["schemas"]["AdminBotMemberOnboarding"];
       field_provenance?: {
@@ -7481,7 +7482,7 @@ export interface components {
       name: string;
       email?: string;
       /** @enum {string} */
-      privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       id: string;
       preferred_name?: string;
       member_type?: string;
@@ -7655,7 +7656,7 @@ export interface components {
       slack_activity_checked_at?: string;
       slack_deactivated_at?: string;
       /** @enum {string} */
-      privilege_level?: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level?: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       /** @enum {string} */
       collaborator_subgroup?:
         | "interviewee"
@@ -8789,7 +8790,7 @@ export interface components {
       name: string;
       status?: string;
       /** @enum {string} */
-      privilege_level?: "member" | "admin" | "external_collaborator" | "trial";
+      privilege_level?: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
       member_type?: string;
       missing_fields?: string[];
       filled_field_count?: number;
@@ -13597,7 +13598,12 @@ export interface operations {
                   id: string;
                   name: string;
                   /** @enum {string} */
-                  privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+                  privilege_level:
+                    | "member"
+                    | "admin"
+                    | "external_collaborator"
+                    | "trial"
+                    | "maintainer";
                 } & {
                   [key: string]: unknown;
                 };
@@ -18738,7 +18744,7 @@ export interface operations {
           slack_activity_checked_at?: string;
           slack_deactivated_at?: string;
           /** @enum {string} */
-          privilege_level?: "member" | "admin" | "external_collaborator" | "trial";
+          privilege_level?: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
           /** @enum {string} */
           collaborator_subgroup?:
             | "interviewee"
@@ -19944,7 +19950,7 @@ export interface operations {
               can_decide: boolean;
               requested_by_name: string;
               /** @enum {string} */
-              access_level: "member" | "admin" | "external_collaborator" | "trial";
+              access_level: "member" | "admin" | "external_collaborator" | "trial" | "maintainer";
               id: string;
               /** @enum {string} */
               status: "pending" | "approved" | "rejected";
@@ -20395,7 +20401,12 @@ export interface operations {
               cv_snapshot?: components["schemas"]["AdminBotCvSnapshot"];
               availability_updated_at?: string;
               /** @enum {string} */
-              privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+              privilege_level:
+                | "member"
+                | "admin"
+                | "external_collaborator"
+                | "trial"
+                | "maintainer";
               access: components["schemas"]["AdminBotAccessGrant"][];
               onboarding?: components["schemas"]["AdminBotMemberOnboarding"];
               field_provenance?: {
@@ -22438,6 +22449,7 @@ export interface operations {
                 | "lab_member.id_changed"
                 | "lab_member.login_email_changed"
                 | "lab_member.deleted"
+                | "lab_member.maintainers_bootstrapped"
                 | "lab_members.purged_without_email"
                 | "lab_member_request.submitted"
                 | "lab_member_request.edited"
@@ -26020,7 +26032,12 @@ export interface operations {
               name: string;
               slack_user_id: string;
               /** @enum {string} */
-              privilege_level: "member" | "admin" | "external_collaborator" | "trial";
+              privilege_level:
+                | "member"
+                | "admin"
+                | "external_collaborator"
+                | "trial"
+                | "maintainer";
             } & {
               [key: string]: unknown;
             })[];

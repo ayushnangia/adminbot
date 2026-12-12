@@ -10,6 +10,7 @@ import {
   type AdminBotLabMember,
   type AdminBotPrivilegeLevel,
 } from "../../contracts/actions.js";
+import { adminBotIsAdminOrAbove } from "../../contracts/actions.js";
 import type { AdminBotApiToken } from "../../contracts/api-tokens.js";
 import {
   DEVICE_LOGIN_POLL_SECONDS,
@@ -194,7 +195,7 @@ export class AdminBotApiTokenService {
     return (
       apiTokensAllowed(member, this.levels) &&
       !adminBotIsAlumniMember(member) &&
-      (member.privilege_level === "member" || member.privilege_level === "admin")
+      (member.privilege_level === "member" || adminBotIsAdminOrAbove(member.privilege_level))
     );
   }
 
@@ -534,8 +535,9 @@ export class AdminBotApiTokenService {
       payload: {
         user_code: formatUserCode(login.user_code),
         name: login.name,
-        web_role:
-          principal.member.privilege_level === "admin" ? ("admin" as const) : ("member" as const),
+        web_role: adminBotIsAdminOrAbove(principal.member.privilege_level)
+          ? ("admin" as const)
+          : ("member" as const),
         ...(pilot
           ? {
               token_role: "power_user" as const,

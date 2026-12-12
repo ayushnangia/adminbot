@@ -3,6 +3,7 @@
 // Pure rules only; kernel/service.activeness.ts reads the data and carries the answer out. The
 // numbers are exported so the message a member receives states the same rules the sweep applies.
 import {
+  adminBotIsAdminOrAbove,
   adminBotIsAlumniMember,
   adminBotIsFullMemberType,
   adminBotMandatoryProfileFieldLabels,
@@ -51,7 +52,7 @@ const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * DAY
 export function isSubjectToActiveness(member: AdminBotLabMember, exempt = false): boolean {
   return (
     !exempt &&
-    member.privilege_level !== "admin" &&
+    !adminBotIsAdminOrAbove(member.privilege_level) &&
     member.status !== "external" &&
     !adminBotIsAlumniMember(member) &&
     adminBotIsFullMemberType(member.member_type)

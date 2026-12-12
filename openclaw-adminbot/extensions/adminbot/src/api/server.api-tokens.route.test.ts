@@ -28,6 +28,7 @@ async function start() {
   const { port } = mock.server.address() as { port: number };
   for (const [id, level] of [
     ["admin-a", "admin"],
+    ["maint-m", "maintainer"],
     ["plain-c", "member"],
   ] as const) {
     mock.store.saveLabMember({
@@ -469,6 +470,20 @@ describe("personal API tokens over HTTP", () => {
     }
     expect(mock.store.getCredentialByMemberId("plain-c")?.email).toBe("plain-c@example.invalid");
     expect(mock.store.getCredentialByMemberId("admin-a")?.email).toBe("admin-a@example.invalid");
+  });
+
+  it("keeps a maintainer's token from changing anyone's sign-in email (website only)", async () => {
+    const { baseUrl, mock } = await start();
+    const token = await mint(baseUrl, await signIn(baseUrl, "maint-m"));
+    for (const target of ["plain-c", "maint-m"]) {
+      const response = await call(baseUrl, "POST", `/lab/members/${target}/email`, {
+        bearer: token,
+        body: { new_email: "moved@example.invalid" },
+      });
+      expect(response.status, target).toBe(403);
+    }
+    expect(mock.store.getCredentialByMemberId("plain-c")?.email).toBe("plain-c@example.invalid");
+    expect(mock.store.getCredentialByMemberId("maint-m")?.email).toBe("maint-m@example.invalid");
   });
 
   it("scopes a plain member's wildcard token like a pilot: own work yes, messaging and paid runs no", async () => {
