@@ -443,23 +443,24 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "tokens": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/AdminBotApiTokenView"
-                      }
+                    "allowed": {
+                      "type": "boolean"
                     },
                     "token_role": {
                       "type": "string",
                       "const": "power_user"
                     },
-                    "allowed": {
-                      "type": "boolean"
+                    "tokens": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminBotApiTokenView"
+                      }
                     }
                   },
                   "required": [
-                    "tokens",
-                    "allowed"
+                    "allowed",
+                    "token_role",
+                    "tokens"
                   ],
                   "additionalProperties": true
                 }
@@ -13264,10 +13265,10 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "id": {
+                          "name": {
                             "type": "string"
                           },
-                          "name": {
+                          "id": {
                             "type": "string"
                           },
                           "hours_per_week": {
@@ -13287,8 +13288,8 @@
                           }
                         },
                         "required": [
-                          "id",
-                          "name"
+                          "name",
+                          "id"
                         ],
                         "additionalProperties": true
                       }
@@ -14001,10 +14002,13 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "id": {
+                          "name": {
                             "type": "string"
                           },
-                          "name": {
+                          "email": {
+                            "type": "string"
+                          },
+                          "id": {
                             "type": "string"
                           },
                           "preferred_name": {
@@ -14038,9 +14042,6 @@
                             "type": "boolean"
                           },
                           "slack_stop_at": {
-                            "type": "string"
-                          },
-                          "email": {
                             "type": "string"
                           },
                           "calendar_email": {
@@ -14491,8 +14492,8 @@
                           }
                         },
                         "required": [
-                          "id",
                           "name",
+                          "id",
                           "privilege_level",
                           "access",
                           "created_at",
@@ -29378,9 +29379,6 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "id": {
-                            "type": "string"
-                          },
                           "reason": {
                             "type": "string",
                             "enum": [
@@ -29389,13 +29387,16 @@
                               "not_accepted"
                             ]
                           },
+                          "id": {
+                            "type": "string"
+                          },
                           "title": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "id",
                           "reason",
+                          "id",
                           "title"
                         ],
                         "additionalProperties": true
@@ -39564,10 +39565,13 @@
       "AdminBotLabMember": {
         "type": "object",
         "properties": {
-          "id": {
+          "name": {
             "type": "string"
           },
-          "name": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
             "type": "string"
           },
           "preferred_name": {
@@ -39601,9 +39605,6 @@
             "type": "boolean"
           },
           "slack_stop_at": {
-            "type": "string"
-          },
-          "email": {
             "type": "string"
           },
           "calendar_email": {
@@ -40042,8 +40043,8 @@
           }
         },
         "required": [
-          "id",
           "name",
+          "id",
           "privilege_level",
           "access",
           "created_at",
@@ -40731,10 +40732,10 @@
       "AdminBotBadgeDefinition": {
         "type": "object",
         "properties": {
-          "id": {
+          "name": {
             "type": "string"
           },
-          "name": {
+          "id": {
             "type": "string"
           },
           "category": {
@@ -40763,8 +40764,8 @@
           }
         },
         "required": [
-          "id",
           "name",
+          "id",
           "category",
           "description",
           "family_key",
@@ -42460,10 +42461,13 @@
       "AdminBotLabMemberView": {
         "type": "object",
         "properties": {
-          "id": {
+          "name": {
             "type": "string"
           },
-          "name": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
             "type": "string"
           },
           "preferred_name": {
@@ -42497,9 +42501,6 @@
             "type": "boolean"
           },
           "slack_stop_at": {
-            "type": "string"
-          },
-          "email": {
             "type": "string"
           },
           "calendar_email": {
@@ -42944,8 +42945,8 @@
           }
         },
         "required": [
-          "id",
           "name",
+          "id",
           "privilege_level",
           "access",
           "created_at",
@@ -42956,6 +42957,12 @@
       "AdminBotLabMemberSummary": {
         "type": "object",
         "properties": {
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
           "privilege_level": {
             "type": "string",
             "enum": [
@@ -42966,9 +42973,6 @@
             ]
           },
           "id": {
-            "type": "string"
-          },
-          "name": {
             "type": "string"
           },
           "preferred_name": {
@@ -43002,9 +43006,6 @@
             "type": "boolean"
           },
           "slack_stop_at": {
-            "type": "string"
-          },
-          "email": {
             "type": "string"
           },
           "calendar_email": {
@@ -43447,9 +43448,9 @@
           }
         },
         "required": [
+          "name",
           "privilege_level",
           "id",
-          "name",
           "created_at",
           "updated_at"
         ],
@@ -45669,6 +45670,17 @@
       "AdminBotLogisticsListRow": {
         "type": "object",
         "properties": {
+          "member_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "document_signature",
+              "recommendation_letters",
+              "book_meeting"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -45680,17 +45692,6 @@
               "completed",
               "submitted",
               "in_progress"
-            ]
-          },
-          "member_id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "document_signature",
-              "recommendation_letters",
-              "book_meeting"
             ]
           },
           "updated_at": {
@@ -45758,10 +45759,10 @@
           }
         },
         "required": [
-          "id",
-          "status",
           "member_id",
           "kind",
+          "id",
+          "status",
           "updated_at",
           "member_name",
           "submitted_at"
@@ -48837,9 +48838,6 @@
       "AdminBotNotificationFeedItem": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "kind": {
             "type": "string",
             "enum": [
@@ -48853,6 +48851,9 @@
               "papermentor",
               "rec_letter"
             ]
+          },
+          "id": {
+            "type": "string"
           },
           "body": {
             "type": "string"
@@ -48880,8 +48881,8 @@
           }
         },
         "required": [
-          "id",
           "kind",
+          "id",
           "body",
           "title",
           "created_at"
@@ -49966,10 +49967,10 @@
       "OpportunityWire": {
         "type": "object",
         "properties": {
-          "id": {
+          "name": {
             "type": "string"
           },
-          "name": {
+          "id": {
             "type": "string"
           },
           "status": {
@@ -50049,8 +50050,8 @@
           }
         },
         "required": [
-          "id",
           "name",
+          "id",
           "status",
           "category",
           "deadline_aoe"
@@ -51586,10 +51587,10 @@
           "name": {
             "type": "string"
           },
-          "avatar_url": {
+          "member_id": {
             "type": "string"
           },
-          "member_id": {
+          "avatar_url": {
             "type": "string"
           },
           "attending": {
