@@ -177,6 +177,23 @@ import type {
   AdminBotResolvedEmailReviewItem,
 } from "../contracts/email-review.js";
 import {
+  adminBotEmailAddressProblem,
+  adminBotEngagementAudienceOf,
+  adminBotEngagementAudiences,
+  adminBotLongTermReminderGate,
+  adminBotStandingReminderKind,
+  type AdminBotEngagementAudience,
+  type AdminBotEngagementPolicy,
+  type AdminBotEngagementPolicyEntry,
+  type AdminBotLongTermReminderGate,
+  type AdminBotMemberEngagement,
+  type AdminBotLongTermReminderKind,
+  adminBotMemberEngagement,
+  renderEngagementReminder,
+  resolveEngagementPolicy,
+  validateEngagementPolicyOverrides,
+} from "../contracts/engagement.js";
+import {
   adminBotFeedbackCommentMax,
   adminBotFeedbackId,
   adminBotFeedbackMaxRating,
@@ -212,6 +229,7 @@ import {
 import {
   adminBotCalendarEmail,
   adminBotCalendarShareEmail,
+  adminBotAlumniOutreachEmail,
   adminBotOutreachEmail,
 } from "../contracts/member-outreach-email.js";
 import {
@@ -340,10 +358,19 @@ import {
   validateSignedDocuments,
 } from "../workflows/logistics/signed-documents.js";
 import {
+  resolveUrgentSignatureLeadDays,
+  storedSignatureLedgerSubject,
+  storedSignatureNotice,
+  storedSignaturesDue,
+  type StoredSignatureDue,
+} from "../workflows/logistics/urgent-signature.js";
+import {
   absenceStreakKey,
   adminBotMeetingAbsenceStreak,
+  adminBotMeetingNudgeMaxAgeDays,
   buildMeetingAttendanceMessage,
   consecutiveAbsences,
+  groupMeetingOccurrences,
   meetingAudience,
   streakMeetings,
   type AdminBotMeetingAbsence,
@@ -351,6 +378,7 @@ import {
 import { mergeAttendance } from "../workflows/meetings/attendance.js";
 import {
   byMostRecent,
+  meetingSeriesKey,
   meetsDurationFloor,
   mergeMeeting,
   normalizedMeetingStartedAt,
@@ -370,6 +398,7 @@ import {
 import { hasCurrentOrUpcomingAvailability } from "../workflows/members/availability.js";
 import { validateBirthday } from "../workflows/members/birthday.js";
 import { collaboratorSubgroupAccess } from "../workflows/members/collaborator-subgroups.js";
+import { isDoNotContact } from "../workflows/members/do-not-contact.js";
 import { travelConferenceSites } from "../workflows/members/lab-travel.js";
 import {
   localEventAudience,
@@ -401,7 +430,9 @@ import { summarizeLabMember } from "../workflows/members/member-summary.js";
 import {
   dormantChaseDue,
   isChaseableMember,
+  planEngagementReminder,
   planOnboardingFollowUp,
+  type EngagementReminderDecision,
   type OnboardingFollowUpPlan,
   type OnboardingFollowUpStep,
 } from "../workflows/members/onboarding-followup.js";
@@ -435,6 +466,7 @@ import {
   type AdminBotNudgeCampaignRefusal,
   type AdminBotNudgeCampaignResult,
   campaignSubjectId,
+  firstName,
   isCampaignRefusal,
   runNudgeCampaign,
 } from "../workflows/nudges/campaign.js";
@@ -822,6 +854,7 @@ export type AdminBotServiceStore = AdminBotCitationCheckStores & {
         | "location_permission"
         | "location_permission_at"
         | "last_seen_at"
+        | "last_cli_at"
       >
     >,
   ): boolean;
@@ -1489,6 +1522,12 @@ export type AdminBotServiceOptions = {
    * has not shared a deck with AdminBot: the routes answer 503 and profile saves schedule nothing.
    */
   slidesWorkingGroups?: SlidesWorkingGroupsSource;
+  /**
+   * Whether the per-group engagement policy (contracts/engagement.ts) acts or only previews.
+   * Defaults to `ADMINBOT_ENGAGEMENT_ENFORCE=1` in the service environment; tests set it directly.
+   * See `engagementEnforced`.
+   */
+  engagementEnforce?: boolean;
 };
 
 const DEFAULT_ACTION_POLICIES = {
@@ -1572,6 +1611,10 @@ const DEFAULT_ACTION_POLICIES = {
   // that waited in Pending actions would arrive after the letter was late, which is the one
   // failure this exists to prevent. resolvePolicy only honors auto_allowed below T2.
   "logistics.rec_letter_reminder": autoPolicy("T1"),
+  // Auto (T1) for the same reasons: the recipient is the head professor on file, the body is
+  // composed from the stored request, and a notice waiting in Pending actions would arrive after
+  // the deadline it exists to beat. resolvePolicy only honors auto_allowed below T2.
+  "logistics.urgent_signature_notice": autoPolicy("T1"),
   // Auto (T1) for the letter reminder's reasons: the recipient is the head professor on file and
   // the body is composed from the portal's own queues. A digest about overdue items that first
   // waited in Pending actions -- one of the queues it reports -- would defeat itself.
@@ -1842,7 +1885,7 @@ export function buildOnboardingFollowUpMessage(params: {
    *
    * Absent for the already-emailed backlog, whose sends predate the audit trail. The alternative
    * was to derive a number from `created_at`, which would have produced "your onboarding email
-   * went out 400 days ago" -- the exact accusation buildDormantAccountMessage exists to avoid. A
+   * went out 400 days ago" -- the exact accusation renderEngagementReminder exists to avoid. A
    * sentence that does not claim a date is better than one that claims a wrong one.
    */
   days?: number;
@@ -1866,7 +1909,9 @@ export function buildOnboardingFollowUpMessage(params: {
 }
 
 /**
- * The standing reminder for an account nobody has ever opened.
+ * The standing reminder for an account nobody has ever opened: what the disengagement sweep sends
+ * while `ADMINBOT_ENGAGEMENT_ENFORCE` is off. With it on, the group's policy template replaces it
+ * (see renderEngagementReminder).
  *
  * Deliberately not the onboarding copy. This one goes to people whose welcome was months ago, and
  * a message saying "your onboarding email went out 90 days ago" reads as an accusation rather than
@@ -4285,6 +4330,15 @@ export class AdminBotService {
       return serviceError(400, validation);
     }
     const current = this.resolveSettings();
+    const activenessExemptIds = settings.activeness_exempt_member_ids
+      ? [...new Set(settings.activeness_exempt_member_ids.map((id) => id.trim()).filter(Boolean))]
+      : undefined;
+    // Refused rather than stored: an id that matches nobody would look like an exemption while
+    // exempting nobody, and the member it was meant for would be warned.
+    const unknownExempt = activenessExemptIds?.filter((id) => !this.store.getLabMember(id));
+    if (unknownExempt?.length) {
+      return serviceError(400, `activeness exemption names unknown member: ${unknownExempt[0]}`);
+    }
     const headProfessorMemberId = normalizeOptionalString(settings.head_professor_member_id);
     const headProfessorWhatsapp = normalizeOptionalString(settings.head_professor_whatsapp);
     const labManagerMemberId = normalizeOptionalString(settings.lab_manager_member_id);
@@ -4395,8 +4449,23 @@ export class AdminBotService {
       ...(settings.venue_sources
         ? { venue_sources: normalizeVenueSources(settings.venue_sources) }
         : {}),
+      // Replaced wholesale too, for the same reason: going back to a default has to be expressible,
+      // and a merge could only ever add overrides. Validated above, so what lands here is exactly
+      // what the admin sent.
+      ...(settings.engagement_policy ? { engagement_policy: settings.engagement_policy } : {}),
+      ...(typeof settings.activeness_enabled === "boolean"
+        ? { activeness_enabled: settings.activeness_enabled }
+        : {}),
+      // Replaced wholesale, like the venue list: taking somebody off has to be expressible.
+      ...(activenessExemptIds ? { activeness_exempt_member_ids: activenessExemptIds } : {}),
       updated_at: new Date().toISOString(),
     };
+    if (activenessExemptIds?.length === 0) {
+      delete next.activeness_exempt_member_ids;
+    }
+    if (settings.engagement_policy && Object.keys(settings.engagement_policy).length === 0) {
+      delete next.engagement_policy;
+    }
     if (settings.head_professor_member_id !== undefined && !headProfessorMemberId) {
       delete next.head_professor_member_id;
     }
@@ -4418,6 +4487,11 @@ export class AdminBotService {
         has_head_professor_member_id: Boolean(next.head_professor_member_id),
         has_lab_manager_member_id: Boolean(next.lab_manager_member_id),
         has_applicant_sheet_id: Boolean(next.applicant_sheet_id),
+        // Which groups the lab has moved off the defaults: a change to who gets chased is the one
+        // part of this row a member would ask about later.
+        engagement_policy_groups: Object.keys(next.engagement_policy ?? {}),
+        activeness_enabled: next.activeness_enabled === true,
+        activeness_exempt_member_ids: next.activeness_exempt_member_ids ?? [],
         ...(next.applicant_last_reviewed_at
           ? { applicant_last_reviewed_at: next.applicant_last_reviewed_at }
           : {}),
@@ -6747,6 +6821,7 @@ export class AdminBotService {
       return collected;
     }
     const { week_start: weekStart, gaps } = collected.payload;
+    const now = nowIso ? new Date(nowIso) : new Date();
     const alreadyAsked = this.weeklyUpdateAskedFor(weekStart);
     const byMember = new Map<string, string[]>();
     for (const gap of gaps) {
@@ -6758,7 +6833,23 @@ export class AdminBotService {
     const created: AdminBotMemberNudgeResult["created"] = [];
     const skipped: AdminBotMemberNudgeResult["skipped"] = [];
     const asked: string[] = [];
+    const policy = this.engagementPolicy();
+    const ledger = this.nudgeLedgerIndex();
+    const enforce = this.engagementEnforced();
     for (const [memberId, titles] of byMember) {
+      const member = this.store.getLabMember(memberId);
+      // Only with the policy switched on: off, the weekly ask goes to everyone it always did.
+      const gate = !enforce
+        ? ({ allowed: true } as const)
+        : member
+          ? this.longTermReminderGate(member, "weekly_notes", { policy, ledger, now })
+          : ({ allowed: false, reason: "unclassified" } as const);
+      if (!gate.allowed) {
+        if (gate.reason !== "off") {
+          skipped.push({ member_id: memberId, reason: longTermReminderSkipReason(gate) });
+        }
+        continue;
+      }
       const result = await this.sendMemberNudge(
         {
           channel: "slack",
@@ -6782,6 +6873,7 @@ export class AdminBotService {
       }
     }
     if (asked.length > 0) {
+      this.stampNudgeLedger(asked.map(longTermReminderStamp), now.toISOString());
       this.recordAudit({
         type: "paper_weekly_updates.nudged",
         actor,
@@ -10600,6 +10692,158 @@ export class AdminBotService {
   }
 
   /**
+   * The shared long-term reminder gate for one member (see adminBotLongTermReminderGate).
+   *
+   * Every long-term sweep asks this with its own `now` and stamps `longTermReminderStamp` with the
+   * same `now` once the member was reached, so the five sweeps keep one clock between them.
+   */
+  private longTermReminderGate(
+    member: AdminBotLabMember,
+    kind: AdminBotLongTermReminderKind,
+    params: {
+      policy: AdminBotEngagementPolicy;
+      ledger: Map<string, AdminBotNudgeLedgerRecord>;
+      now: Date;
+    },
+  ): AdminBotLongTermReminderGate {
+    return adminBotLongTermReminderGate({
+      member,
+      kind,
+      policy: params.policy,
+      lastLongTermReminderAt: params.ledger.get(longTermReminderKey(member.id))?.last_nudged_at,
+      now: params.now,
+    });
+  }
+
+  /** The policy table as settings leave it. */
+  private engagementPolicy(): AdminBotEngagementPolicy {
+    return resolveEngagementPolicy(this.resolveSettings().engagement_policy);
+  }
+
+  /**
+   * Whether the engagement policy acts, or only previews (`ADMINBOT_ENGAGEMENT_ENFORCE=1`).
+   *
+   * Off by default, as the activeness policy ships: the policy reaches groups the old sweep never
+   * messaged, so its first live pass is reviewed as a preview before anybody is sent anything. Off,
+   * every sweep sends what it sent before the policy existed -- no long-term cycle holds, the ladder
+   * reads the sightings it always has, and the never-signed-in reminder runs as before -- while the
+   * disengagement sweep reports who the policy would reach under `preview`. Set in the service's
+   * environment file, so switching it is an edit and a service restart.
+   */
+  private engagementEnforced(): boolean {
+    return (
+      this.options.engagementEnforce ?? process.env.ADMINBOT_ENGAGEMENT_ENFORCE?.trim() === "1"
+    );
+  }
+
+  /**
+   * Active members whose type matches no policy row, so no long-term reminder reaches them.
+   *
+   * Reported by the disengagement sweep on every pass rather than assumed empty: the gate fails
+   * closed for them, and the fix is a roster edit somebody has to be told to make.
+   */
+  unclassifiedReminderMembers(): string[] {
+    return this.store
+      .listLabMembers()
+      .filter(isActiveRosterMember)
+      .filter((member) => !adminBotEngagementAudienceOf(member))
+      .map((member) => member.id);
+  }
+
+  /**
+   * The standing reminder's decision for one member: the planner over the member's own
+   * `engagement_reminder` count and `engagement_escalation` stamp, with the shared gate.
+   *
+   * Alumni get the periodic check-in, everybody else the dormant-login reminder; both are the same
+   * ladder underneath. A kind the table turns off disables the planner outright, so the spell is not
+   * counted. A cycle hold leaves it enabled: the escalation step goes to the professor rather than
+   * the member and is not the member's reminder to ration, and a due member reminder is held by the
+   * caller without a stamp.
+   */
+  private planStandingReminder(
+    member: AdminBotLabMember,
+    audience: AdminBotEngagementAudience,
+    entry: AdminBotEngagementPolicyEntry,
+    params: {
+      policy: AdminBotEngagementPolicy;
+      ledger: Map<string, AdminBotNudgeLedgerRecord>;
+      now: Date;
+      laddered: boolean;
+      lastLoginAt: string | undefined;
+      lastEditAt: string | undefined;
+    },
+  ): {
+    decision: EngagementReminderDecision;
+    gate: AdminBotLongTermReminderGate;
+    engagement: AdminBotMemberEngagement;
+    counted: AdminBotNudgeLedgerRecord | undefined;
+  } {
+    const counted = params.ledger.get(`engagement_reminder|${member.id}|${member.id}`);
+    const escalation = params.ledger.get(`engagement_escalation|${member.id}|${member.id}`);
+    const engagement = adminBotMemberEngagement(member, {
+      lastLoginAt: params.lastLoginAt,
+      lastSelfEditAt: params.lastEditAt,
+    });
+    const gate = this.longTermReminderGate(member, adminBotStandingReminderKind(audience), params);
+    const decision = planEngagementReminder({
+      policy: { ...entry, enabled: gate.allowed || gate.reason === "cycle" },
+      lastActiveAt: engagement.last_active_at,
+      sentCount: counted?.nudge_count ?? 0,
+      lastNudgedAt: counted?.last_nudged_at,
+      escalatedAt: escalation?.last_nudged_at,
+      now: params.now,
+      laddered: params.laddered,
+    });
+    return { decision, gate, engagement, counted };
+  }
+
+  /**
+   * Why the standing reminder must not go to this member at all, or undefined when it may.
+   *
+   * Asked ahead of the send rather than left to sendMemberNudge: that funnel has no do-not-contact
+   * check of its own yet, and a timer is the worst place to find that out. The head professor and
+   * the nudge list are checked here as well as there so the preview names the same people the
+   * live pass would reach. A broken address comes back with `flag` set: the one refusal an admin
+   * can fix, by correcting the roster.
+   */
+  private standingReminderRefusal(
+    member: AdminBotLabMember,
+    audience: AdminBotEngagementAudience,
+    entry: AdminBotEngagementPolicyEntry,
+  ):
+    | {
+        reason: string;
+        flag?: { member_id: string; address: string; problem: "trailing_dot" | "malformed" };
+      }
+    | undefined {
+    if (member.do_not_contact === true || isDoNotContact(member)) {
+      return { reason: "member asked not to be contacted" };
+    }
+    const headProfessorMemberId = this.resolveSettings().head_professor_member_id?.trim();
+    if (headProfessorMemberId && member.id === headProfessorMemberId) {
+      return { reason: "member is the head professor" };
+    }
+    if (!adminBotReceivesNudges(member)) {
+      return { reason: "member is not on the nudge list" };
+    }
+    if (entry.channel !== "email") {
+      return undefined;
+    }
+    const address =
+      audience === "alumni" ? adminBotAlumniOutreachEmail(member) : adminBotOutreachEmail(member);
+    if (!address) {
+      return { reason: "member has no correspondence or account email" };
+    }
+    const problem = adminBotEmailAddressProblem(address);
+    return problem
+      ? {
+          reason: `member's email address is ${problem === "trailing_dot" ? "followed by a stray dot" : "malformed"}`,
+          flag: { member_id: member.id, address, problem },
+        }
+      : undefined;
+  }
+
+  /**
    * The say-once ledger: has this subject ever been announced?
    *
    * Distinct from the counting sweeps on purpose. A graduation or a thesis milestone is an event
@@ -13542,7 +13786,7 @@ export class AdminBotService {
    * nudge rather than stopping it.
    */
   collectMeetingAttendanceNudges(
-    params: { inviteEmails?: readonly string[] } = {},
+    params: { inviteEmails?: readonly string[]; nowIso?: string } = {},
   ): AdminBotServiceResponse<{
     streak: number;
     meeting_label: string;
@@ -13554,20 +13798,34 @@ export class AdminBotService {
   }> {
     const inviteEmails = params.inviteEmails ?? [];
     const members = this.store.listLabMembers();
-    const meetings = this.listedMeetings(false);
+    // Attendance records cover every Zoom series. Only the configured weekly group meeting can
+    // establish a streak for the group-meeting nudge; a newer topic meeting says nothing about it.
+    const groupSeries = meetingSeriesKey(resolveGroupMeetingTopic());
+    const records = this.listedMeetings(false).filter(
+      (meeting) => meetingSeriesKey(meeting.topic) === groupSeries,
+    );
+    const meetings = groupMeetingOccurrences(records, this.groupMeetingSchedule());
     const counted = streakMeetings(meetings, adminBotMeetingAbsenceStreak);
+    const now = params.nowIso ? new Date(params.nowIso) : new Date();
+    const latestAgeMs = counted.length
+      ? now.getTime() - Date.parse(counted[0]!.started_at)
+      : Number.POSITIVE_INFINITY;
+    const fresh =
+      latestAgeMs >= 0 && latestAgeMs <= adminBotMeetingNudgeMaxAgeDays * 24 * 60 * 60 * 1000;
+    const eligibleMeetings = fresh ? meetings : [];
+    const eligibleCounted = fresh ? counted : [];
     return {
       ok: true,
       status: 200,
       payload: {
         streak: adminBotMeetingAbsenceStreak,
         meeting_label: this.groupMeetingLabel(),
-        meetings: counted.map((meeting) => ({
-          id: meeting.id,
+        meetings: eligibleCounted.map((meeting) => ({
+          id: meeting.representative_id,
           topic: meeting.topic,
           started_at: meeting.started_at,
         })),
-        absent: consecutiveAbsences({ meetings, members, inviteEmails }),
+        absent: consecutiveAbsences({ meetings: eligibleMeetings, members, inviteEmails }),
         invite_resolved: inviteEmails.length > 0,
         audience_size: meetingAudience(members, inviteEmails).length,
       },
@@ -15424,6 +15682,11 @@ export class AdminBotService {
             : {}),
           updated_at: member.updated_at,
           ...(selfEdited ? { last_self_edit_at: selfEdited } : {}),
+          ...(member.last_cli_at ? { last_cli_at: member.last_cli_at } : {}),
+          engagement: adminBotMemberEngagement(member, {
+            lastLoginAt: activity.get(member.id)?.last_login_at ?? member.last_login_at,
+            lastSelfEditAt: selfEdited,
+          }),
           ...(reminded ? { last_reminded_at: new Date(reminded).toISOString() } : {}),
         };
       })
@@ -15565,9 +15828,13 @@ export class AdminBotService {
       include?: AdminBotProfileReminderScope;
       /** Narrows to people an admin picked out of the page. Only ever subtracts. */
       recipientIds?: string[];
+      /** The sweep's clock, for both its own cadence and the shared long-term cycle. */
+      nowIso?: string;
     } = {},
   ): Promise<AdminBotServiceResponse<AdminBotMemberNudgeResult>> {
     const include = options.include ?? "both";
+    const now = options.nowIso ? new Date(options.nowIso) : new Date();
+    const nowIso = now.toISOString();
     const chosen = options.recipientIds?.length ? new Set(options.recipientIds) : undefined;
     // Take back what is already settled before deciding who to chase. A member can close their gap
     // without touching their own profile page -- an admin fills in a field, a trip lands on the
@@ -15588,10 +15855,40 @@ export class AdminBotService {
     // whatever schedule happens to invoke the cron script. A misconfigured crontab, a manual run,
     // or two hosts running the same job cannot turn this into a daily nag.
     const remindedAt = this.lastMandatoryFieldsReminderByMember();
-    const cutoff = Date.now() - MANDATORY_FIELDS_REMINDER_INTERVAL_MS;
-    const due = attention.filter((row) => (remindedAt.get(row.id) ?? 0) <= cutoff);
+    const cutoff = now.getTime() - MANDATORY_FIELDS_REMINDER_INTERVAL_MS;
+    const cadenceDue = attention.filter((row) => (remindedAt.get(row.id) ?? 0) <= cutoff);
+    // The shared long-term gate, for the timer only. Members an admin picked out of the page by
+    // hand are sent to as asked: that is a person's decision about these people today, which the
+    // cycle exists to approximate when nobody is deciding. They are still stamped below, so the
+    // sweeps back off afterwards.
+    const policy = this.engagementPolicy();
+    const ledger = this.nudgeLedgerIndex();
+    const gateSkipped: AdminBotMemberNudgeResult["skipped"] = [];
+    // With the policy off (engagementEnforced), nobody is held: the timer sends what it always did.
+    const due =
+      chosen || !this.engagementEnforced()
+        ? cadenceDue
+        : cadenceDue.filter((row) => {
+            const member = this.store.getLabMember(row.id);
+            if (!member) {
+              return false;
+            }
+            const gate = this.longTermReminderGate(member, "profile_fields", {
+              policy,
+              ledger,
+              now,
+            });
+            if (gate.allowed) {
+              return true;
+            }
+            // "Off" is the policy working, not something to report every morning.
+            if (gate.reason !== "off") {
+              gateSkipped.push({ member_id: row.id, reason: longTermReminderSkipReason(gate) });
+            }
+            return false;
+          });
     if (due.length === 0) {
-      return { ok: true, status: 200, payload: { created: [], skipped: [] } };
+      return { ok: true, status: 200, payload: { created: [], skipped: gateSkipped } };
     }
     // Grouped by the message they get rather than sent one request per person: everybody in a group
     // is owed exactly the same sentence, so they can share one send. The key is the gap itself now
@@ -15613,7 +15910,7 @@ export class AdminBotService {
       groups.set(key, group);
     }
     const created: AdminBotMemberNudgeResult["created"] = [];
-    const skipped: AdminBotMemberNudgeResult["skipped"] = [];
+    const skipped: AdminBotMemberNudgeResult["skipped"] = [...gateSkipped];
     const notified: string[] = [];
     for (const { missingFields, timelineEntries, ids: recipients } of groups.values()) {
       const needsProfile = missingFields.length > 0;
@@ -15651,6 +15948,7 @@ export class AdminBotService {
       );
     }
     if (notified.length > 0) {
+      this.stampNudgeLedger(notified.map(longTermReminderStamp), nowIso);
       this.recordAudit({
         type: "mandatory_fields.reminded",
         actor,
@@ -16117,6 +16415,11 @@ export class AdminBotService {
        * `admin_override`, an admin's deliberate send; see the loop below.
        */
       ignoreNudgeList?: boolean;
+      /**
+       * Fall back to an alumnus's Calendar email when no outreach address is on file. Only the
+       * engagement sweep's alumni check-in sets it; see adminBotAlumniOutreachEmail.
+       */
+      alumniCalendarFallback?: boolean;
     } = {},
   ): Promise<AdminBotServiceResponse<AdminBotMemberNudgeResult>> {
     const message = request.message.trim();
@@ -16165,13 +16468,18 @@ export class AdminBotService {
       // before there was a list. The allowlist must not become a way to undo it by ticking a box --
       // an admin who wants to reach an alumnus has their address, and this is not that path.
       //
-      // The exception is an admin override: POST /nudges/send with `admin_override`, from an admin
-      // who named these recipients by hand, sets `allowAlumni` and `ignoreNudgeList`, which skip
-      // this check and the nudge list below. Both exist so a *sweep* cannot reach somebody the lab
-      // has stopped chasing, and an admin choosing to write to them is not a sweep. It is per send,
+      // Two callers are excepted, both through arguments on this call that no request body maps
+      // onto directly. An admin override: POST /nudges/send with `admin_override`, from an admin who
+      // named these recipients by hand, sets `allowAlumni` and `ignoreNudgeList`, which skip this
+      // check and the nudge list below. Both exist so a *sweep* cannot reach somebody the lab has
+      // stopped chasing, and an admin choosing to write to them is not a sweep. It is per send,
       // never stored, so nothing about the member changes and the next sweep skips them again. The
       // head professor and a "stop" on an optional nudge are not covered: those are not the lab's
       // call about the member.
+      //
+      // And the engagement sweep, acting on the alumni row of the lab's own policy
+      // (contracts/engagement.ts): it sets `allowAlumni` alone, so the nudge list and the head
+      // professor still apply to that check-in.
       if (adminBotIsAlumniMember(member) && options.allowAlumni !== true) {
         skipped.push({ member_id: memberId, reason: "member is alumni" });
         continue;
@@ -16233,7 +16541,12 @@ export class AdminBotService {
       // `email` is the departmental identity the account is keyed by; it is not necessarily a
       // mailbox anybody reads, and four members on the roster have no departmental address at all
       // while having had a correspondence address on file the whole time.
-      const outreachEmail = adminBotOutreachEmail(member);
+      // The alumni check-in may fall back to the Calendar email; see adminBotAlumniOutreachEmail for
+      // why nobody else does, an admin override included.
+      const outreachEmail =
+        options.alumniCalendarFallback === true && adminBotIsAlumniMember(member)
+          ? adminBotAlumniOutreachEmail(member)
+          : adminBotOutreachEmail(member);
       const proposalInput =
         request.channel === "slack"
           ? member.slack_user_id
@@ -17713,6 +18026,202 @@ export class AdminBotService {
   }
 
   /**
+   * The head professor and the address a signature notice goes to, or the 409 that says why not.
+   * Read off the roster and the setting only: nothing about who is mailed comes from a caller.
+   */
+  private resolveSignatureNoticeRecipient():
+    | { ok: true; headProfessorId: string; name: string; recipient: string }
+    | { ok: false; error: AdminBotServiceResponse<never> } {
+    const headProfessorId = this.resolveSettings().head_professor_member_id?.trim();
+    const headProfessor = headProfessorId ? this.store.getLabMember(headProfessorId) : undefined;
+    if (!headProfessorId || !headProfessor) {
+      return {
+        ok: false,
+        error: serviceError(409, "no head professor is configured to hear about urgent signatures"),
+      };
+    }
+    const recipient = headProfessor.email?.trim();
+    if (!recipient) {
+      return {
+        ok: false,
+        error: serviceError(409, `${headProfessor.name} has no email address on the roster`),
+      };
+    }
+    return { ok: true, headProfessorId, name: headProfessor.name, recipient };
+  }
+
+  /**
+   * Mail one notice for these requests through the normal proposal and email executor, then stamp
+   * the say-once ledger for each. A failed send stamps nothing, so the next run tries again.
+   */
+  private async sendSignatureNotice(
+    due: readonly StoredSignatureDue[],
+    to: { headProfessorId: string; name: string; recipient: string },
+    notice: { subject: string; body: string },
+    nowIso: string,
+  ): Promise<AdminBotServiceResponse<{ proposal_id: string }>> {
+    const proposed = this.createProposal({
+      type: "logistics.urgent_signature_notice",
+      summary:
+        due.length === 1 && due[0]
+          ? `Tell ${to.name}: ${due[0].member_name}'s signature request is due ${due[0].deadline_at.slice(0, 10)}`
+          : `Tell ${to.name}: ${due.length} signature requests are due soon`,
+      target: { service: "email", channel: "email", target: to.recipient },
+      proposed_payload: { to: to.recipient, subject: notice.subject, body: notice.body },
+      undo_plan: "Send an email follow-up correcting or retracting the notice.",
+    });
+    if (!proposed.ok) {
+      return serviceError(proposed.status, proposed.error.message);
+    }
+    const executed = await this.execute(proposed.payload.id, { dry_run: false });
+    if (!executed.ok) {
+      return serviceError(502, `could not email the signature notice: ${executed.error.message}`);
+    }
+    for (const entry of due) {
+      this.markNudgeSaid(
+        "urgent_signature",
+        storedSignatureLedgerSubject(entry),
+        to.headProfessorId,
+        nowIso,
+      );
+    }
+    return { ok: true, status: 200, payload: { proposal_id: proposed.payload.id } };
+  }
+
+  /**
+   * Mail the head professor one signature request the moment it is filed, when its deadline is
+   * inside the urgent window (default three days, ADMINBOT_URGENT_SIGNATURE_DAYS).
+   *
+   * Not batched and not gated on a daily pass. It is said once per request per deadline, so
+   * pressing the form's button twice, or the sweep running afterwards, does not mail twice.
+   * Returns `notified: false` for a request that is not urgent, not a signature request, already
+   * settled, or already said. Only the requester may trigger it for their own request. The caller
+   * has already filed the request, so a failure here is reported to it, never allowed to undo it.
+   */
+  async notifyUrgentSignatureRequest(
+    memberId: string,
+    requestId: string,
+    options: { nowIso?: string; leadDays?: number } = {},
+  ): Promise<AdminBotServiceResponse<{ notified: boolean; recipient?: string }>> {
+    const request = this.store.getLogisticsRequest(requestId);
+    if (!request || request.member_id !== memberId) {
+      return serviceError(404, `unknown logistics request ${requestId}`);
+    }
+    const now = options.nowIso ? new Date(options.nowIso) : new Date();
+    const ledger = this.nudgeLedgerIndex();
+    const due = storedSignaturesDue(
+      [request],
+      now,
+      options.leadDays ?? resolveUrgentSignatureLeadDays(),
+    ).filter(
+      (entry) =>
+        !this.hasNudgeBeenSaid(ledger, "urgent_signature", storedSignatureLedgerSubject(entry)),
+    );
+    if (!due.length) {
+      return { ok: true, status: 200, payload: { notified: false } };
+    }
+    const to = this.resolveSignatureNoticeRecipient();
+    if (!to.ok) {
+      return to.error;
+    }
+    const sent = await this.sendSignatureNotice(
+      due,
+      to,
+      storedSignatureNotice(due, resolveAdminBotControlUiUrl()),
+      now.toISOString(),
+    );
+    if (!sent.ok) {
+      return sent;
+    }
+    this.recordAudit({
+      type: "urgent_signature.notified",
+      actor: memberId,
+      details: {
+        to: to.recipient,
+        request_id: requestId,
+        deadline_at: due[0]?.deadline_at,
+        days_until: due[0]?.days_until,
+        proposal_id: sent.payload.proposal_id,
+      },
+    });
+    return { ok: true, status: 200, payload: { notified: true, recipient: to.recipient } };
+  }
+
+  /**
+   * Mail the head professor every open signature request already on file that is due inside the
+   * urgent window: the catch-up for requests filed before the filing-time notice, and the on-demand
+   * path behind `POST /logistics/urgent-signatures/run`.
+   *
+   * Previews by default: `dryRun` returns the recipient, subject and body without sending or
+   * stamping anything. A live run is one mail however many requests are due, said once per request
+   * per deadline, so running it twice does not mail twice.
+   */
+  async sweepStoredSignatureRequests(
+    actor: string,
+    options: { nowIso?: string; dryRun?: boolean; leadDays?: number } = {},
+  ): Promise<
+    AdminBotServiceResponse<{
+      dry_run: boolean;
+      recipient?: string;
+      subject?: string;
+      body?: string;
+      notified: Array<{
+        request_id: string;
+        member_name: string;
+        deadline_at: string;
+        days_until: number;
+      }>;
+    }>
+  > {
+    const now = options.nowIso ? new Date(options.nowIso) : new Date();
+    const dryRun = options.dryRun ?? true;
+    const ledger = this.nudgeLedgerIndex();
+    const due = storedSignaturesDue(
+      this.store.listLogisticsRequests(),
+      now,
+      options.leadDays ?? resolveUrgentSignatureLeadDays(),
+    ).filter(
+      (entry) =>
+        !this.hasNudgeBeenSaid(ledger, "urgent_signature", storedSignatureLedgerSubject(entry)),
+    );
+    if (!due.length) {
+      return { ok: true, status: 200, payload: { dry_run: dryRun, notified: [] } };
+    }
+    // Resolved after the window, so a deployment with no head professor is only an error on a day
+    // there was something to say.
+    const to = this.resolveSignatureNoticeRecipient();
+    if (!to.ok) {
+      return to.error;
+    }
+    const notice = storedSignatureNotice(due, resolveAdminBotControlUiUrl());
+    const notified = due.map((entry) => ({
+      request_id: entry.request_id,
+      member_name: entry.member_name,
+      deadline_at: entry.deadline_at,
+      days_until: entry.days_until,
+    }));
+    const preview = {
+      recipient: to.recipient,
+      subject: notice.subject,
+      body: notice.body,
+      notified,
+    };
+    if (dryRun) {
+      return { ok: true, status: 200, payload: { dry_run: true, ...preview } };
+    }
+    const sent = await this.sendSignatureNotice(due, to, notice, now.toISOString());
+    if (!sent.ok) {
+      return sent;
+    }
+    this.recordAudit({
+      type: "urgent_signature.swept",
+      actor,
+      details: { to: to.recipient, requests: due.length, proposal_id: sent.payload.proposal_id },
+    });
+    return { ok: true, status: 200, payload: { dry_run: false, ...preview } };
+  }
+
+  /**
    * Mail the head professor the letters that come due in the next three days.
    *
    * The one thing AdminBot sends the head professor, and the exception is deliberate. Every nudge
@@ -18529,10 +19038,19 @@ export class AdminBotService {
    * signed in" reminder and the onboarding ladder would both fire on them, three days apart,
    * saying the same thing in different words. The ladder owns anybody it is still running for and
    * the standing reminder stands aside -- which is a decision the two sweeps can only make
-   * together, and is why `dormantChaseDue` takes a `laddered` flag rather than working it out.
+   * together, and is why `planEngagementReminder` takes a `laddered` flag rather than working it
+   * out.
    *
-   * Who is chased at all comes from `adminBotDormantChaseMemberTypes`, which is one line to widen
-   * when alumni, own-pace advisees and major coauthors are brought in.
+   * Who the standing reminder reaches, how often and on which channel comes from the per-group
+   * policy (contracts/engagement.ts, overridable in settings), and "quiet" means no sighting on
+   * any channel -- a CLI user is not dormant. What no policy reaches: the nudge list, the
+   * head professor and do-not-contact members are refused whatever the table says.
+   *
+   * The policy acts only with `ADMINBOT_ENGAGEMENT_ENFORCE=1` (see engagementEnforced). Off, the
+   * pass sends exactly what it did before the policy: the ladder, and the never-signed-in reminder
+   * (`dormantChaseDue`) for the ladder's members. The policy is still planned member by member and
+   * reported under `preview` -- who would be reminded and who escalated -- so its first live pass is
+   * one somebody has already read.
    *
    * Server-computed like the other sweeps -- nothing about who is chased or what is said comes
    * from the caller -- so cron can run it under the service principal.
@@ -18555,8 +19073,39 @@ export class AdminBotService {
     AdminBotServiceResponse<{
       reminded: Array<{ member_id: string; step: OnboardingFollowUpStep; days?: number }>;
       escalated: Array<{ member_id: string; notifications: number }>;
+      /** Members sent their group's standing reminder this pass. */
       dormant: string[];
+      /** Members whose standing reminders ran out and went to the professor's desk this pass. */
+      dormant_escalated: Array<{ member_id: string; notifications: number }>;
       skipped: AdminBotMemberNudgeSkip[];
+      /**
+       * Members the email policy could not reach because the address on file is broken. Listed
+       * apart from `skipped` because it is the one skip an admin can fix: the roster is wrong.
+       */
+      flagged: Array<{
+        member_id: string;
+        address: string;
+        problem: "trailing_dot" | "malformed";
+      }>;
+      /**
+       * Active members whose type matches no policy row, so no long-term reminder reaches them.
+       * Reported every pass because the gate fails closed for them and only a roster edit helps.
+       */
+      unclassified: string[];
+      /** Whether the engagement policy acted this pass (`ADMINBOT_ENGAGEMENT_ENFORCE`). */
+      enforced: boolean;
+      /**
+       * With the policy off: who its standing reminder would have reached this pass, and who it
+       * would have put on the professor's desk. Nothing in it was sent. Absent when it acted.
+       */
+      preview?: {
+        would_remind: Array<{
+          member_id: string;
+          audience: AdminBotEngagementAudience;
+          channel: "slack" | "email";
+        }>;
+        would_escalate: Array<{ member_id: string; audience: AdminBotEngagementAudience }>;
+      };
     }>
   > {
     const now = options.nowIso ? new Date(options.nowIso) : new Date();
@@ -18570,15 +19119,36 @@ export class AdminBotService {
     const reminded: Array<{ member_id: string; step: OnboardingFollowUpStep; days?: number }> = [];
     const escalated: Array<{ member_id: string; notifications: number }> = [];
     const dormant: string[] = [];
+    const dormantEscalated: Array<{
+      member_id: string;
+      notifications: number;
+    }> = [];
     const skipped: AdminBotMemberNudgeSkip[] = [];
+    const flagged: Array<{
+      member_id: string;
+      address: string;
+      problem: "trailing_dot" | "malformed";
+    }> = [];
     const stamps: Array<{ domain: AdminBotNudgeDomain; subjectId: string; memberId: string }> = [];
+    const policy = this.engagementPolicy();
+    const gateParams = { policy, ledger, now };
+    const enforce = this.engagementEnforced();
+    const wouldRemind: Array<{
+      member_id: string;
+      audience: AdminBotEngagementAudience;
+      channel: "slack" | "email";
+    }> = [];
+    const wouldEscalate: Array<{ member_id: string; audience: AdminBotEngagementAudience }> = [];
 
     for (const member of this.store.listLabMembers()) {
       // Widened for the catch-up round: `adminBotDormantChaseMemberTypes` is `["full"]`, so a
-      // member carrying a Test Onboard batch but not the `full` token is outside this sweep
+      // member carrying a Test Onboard batch but not the `full` token is outside the ladder
       // entirely -- and those are half the people the round is for.
       const emailed = claimAlreadyEmailed && adminBotHasBeenOnboardEmailed(member);
-      if (!isChaseableMember(member) && !emailed) {
+      const ladderable = isChaseableMember(member) || emailed;
+      const audience = adminBotEngagementAudienceOf(member);
+      const reminderPolicy = audience ? policy[audience] : undefined;
+      if (!ladderable && !reminderPolicy?.enabled) {
         continue;
       }
       const lastLoginAt = this.lastLoginOf(member);
@@ -18586,13 +19156,17 @@ export class AdminBotService {
       const welcomedAt = welcomes.get(member.id);
       let laddered = false;
 
-      if (welcomedAt || emailed) {
+      if (ladderable && (welcomedAt || emailed)) {
         const entry = ledger.get(`onboarding_followup|${member.id}|${member.id}`);
         const decision = planOnboardingFollowUp({
           ...(welcomedAt ? { welcomedAt } : {}),
           alreadyEmailed: emailed,
           ...(lastLoginAt ? { lastLoginAt } : {}),
           ...(lastEditAt ? { lastSelfEditAt: lastEditAt } : {}),
+          // The web-seen and CLI sightings join the ladder with the policy; off, it reads what it
+          // always has.
+          ...(enforce && member.last_seen_at ? { lastSeenAt: member.last_seen_at } : {}),
+          ...(enforce && member.last_cli_at ? { lastCliAt: member.last_cli_at } : {}),
           sentCount: entry?.nudge_count ?? 0,
           ...(entry?.last_nudged_at ? { lastNudgedAt: entry.last_nudged_at } : {}),
           now,
@@ -18612,6 +19186,20 @@ export class AdminBotService {
             memberId: member.id,
           });
         } else if (decision.due && decision.step !== "escalate") {
+          // The ladder's asks are onboarding chases, so they share the long-term cycle. Held back
+          // without a stamp: the rung stays due, and the first pass the cycle allows sends it.
+          // `laddered` stays true either way, so the standing reminder does not step in instead.
+          // An untyped member is chased on the fallback cycle (see adminBotEvidenceReminderKinds):
+          // the catch-up round exists for people the roster has not typed yet. Off, never held.
+          const gate = enforce
+            ? this.longTermReminderGate(member, "onboarding_chase", gateParams)
+            : ({ allowed: true } as const);
+          if (!gate.allowed) {
+            if (gate.reason !== "off") {
+              skipped.push({ member_id: member.id, reason: longTermReminderSkipReason(gate) });
+            }
+            continue;
+          }
           // Undefined when no welcome was ever recorded -- the message then drops the day count
           // rather than inventing one. See buildOnboardingFollowUpMessage.
           const days = welcomedAt ? daysBetween(welcomedAt, now) : undefined;
@@ -18650,46 +19238,169 @@ export class AdminBotService {
             // "emailed today", which is the opposite of why these people are being chased.
             ...(days === undefined ? {} : { days }),
           });
-          stamps.push({
-            domain: "onboarding_followup",
-            subjectId: member.id,
-            memberId: member.id,
-          });
+          stamps.push(
+            { domain: "onboarding_followup", subjectId: member.id, memberId: member.id },
+            longTermReminderStamp(member.id),
+          );
           continue;
         }
       }
 
-      const dormantEntry = ledger.get(`dormant_account|${member.id}|${member.id}`);
-      if (
-        dormantChaseDue({
-          ...(lastLoginAt ? { lastLoginAt } : {}),
-          ...(dormantEntry?.last_nudged_at ? { lastNudgedAt: dormantEntry.last_nudged_at } : {}),
-          now,
-          laddered,
-        })
-      ) {
-        const sent = await this.sendMemberNudge(
-          {
-            channel: "slack",
-            recipient_member_ids: [member.id],
-            message: buildDormantAccountMessage(),
-            kind: "nudge",
-            title: "You have never signed in to AdminBot",
-            tab: "myOnboarding",
-          },
-          actor,
-        );
-        if (!sent.ok) {
-          skipped.push({ member_id: member.id, reason: sent.error.message });
-          continue;
+      // Planned in both modes: off, this is the preview; on, it is what the pass does.
+      const standing =
+        audience && reminderPolicy
+          ? this.planStandingReminder(member, audience, reminderPolicy, {
+              ...gateParams,
+              laddered,
+              lastLoginAt,
+              lastEditAt,
+            })
+          : undefined;
+
+      if (!enforce) {
+        if (audience && reminderPolicy && standing?.decision.due) {
+          if (standing.decision.step === "escalate") {
+            wouldEscalate.push({ member_id: member.id, audience });
+          } else if (standing.gate.allowed) {
+            const refusal = this.standingReminderRefusal(member, audience, reminderPolicy);
+            if (refusal?.flag) {
+              flagged.push(refusal.flag);
+            }
+            if (!refusal) {
+              wouldRemind.push({ member_id: member.id, audience, channel: reminderPolicy.channel });
+            }
+          }
         }
-        skipped.push(...sent.payload.skipped);
-        dormant.push(member.id);
-        stamps.push({ domain: "dormant_account", subjectId: member.id, memberId: member.id });
+        // The never-signed-in reminder, exactly as it ran before the policy, on its own ledger
+        // domain. Only for the ladder's members: the policy's wider reach is what the flag holds.
+        const dormantEntry = ledger.get(`dormant_account|${member.id}|${member.id}`);
+        if (
+          ladderable &&
+          dormantChaseDue({
+            ...(lastLoginAt ? { lastLoginAt } : {}),
+            ...(dormantEntry?.last_nudged_at ? { lastNudgedAt: dormantEntry.last_nudged_at } : {}),
+            now,
+            laddered,
+          })
+        ) {
+          const sent = await this.sendMemberNudge(
+            {
+              channel: "slack",
+              recipient_member_ids: [member.id],
+              message: buildDormantAccountMessage(),
+              kind: "nudge",
+              title: "You have never signed in to AdminBot",
+              tab: "myOnboarding",
+            },
+            actor,
+          );
+          if (!sent.ok) {
+            skipped.push({ member_id: member.id, reason: sent.error.message });
+            continue;
+          }
+          skipped.push(...sent.payload.skipped);
+          dormant.push(member.id);
+          stamps.push(
+            { domain: "dormant_account", subjectId: member.id, memberId: member.id },
+            // Recorded on the shared clock too, so the cycle has real history behind it on the
+            // day the policy is switched on.
+            longTermReminderStamp(member.id),
+          );
+        }
+        continue;
       }
+
+      if (!audience || !reminderPolicy || !standing) {
+        continue;
+      }
+      const { decision, gate, engagement, counted } = standing;
+      if (decision.reset) {
+        // Written before anything is sent so the spell's count restarts even when this pass sends
+        // nothing: `stampNudgeLedger` below increments from whatever is stored.
+        this.store.saveNudgeLedgerEntry({
+          domain: "engagement_reminder",
+          subject_id: member.id,
+          member_id: member.id,
+          last_nudged_at: counted?.last_nudged_at ?? nowIso,
+          nudge_count: 0,
+          ...(counted?.snoozed_until ? { snoozed_until: counted.snoozed_until } : {}),
+        });
+      }
+      if (!decision.due) {
+        continue;
+      }
+      if (decision.step === "escalate") {
+        const raised = this.escalateOnboardingFollowUp(member.id, nowIso);
+        dormantEscalated.push({ member_id: member.id, notifications: raised });
+        // On its own domain, not the count: the planner reads it to escalate once per spell.
+        stamps.push({
+          domain: "engagement_escalation",
+          subjectId: member.id,
+          memberId: member.id,
+        });
+        continue;
+      }
+      if (!gate.allowed) {
+        skipped.push({ member_id: member.id, reason: longTermReminderSkipReason(gate) });
+        continue;
+      }
+      const refusal = this.standingReminderRefusal(member, audience, reminderPolicy);
+      if (refusal) {
+        // Not stamped: once the roster is corrected, the next pass reaches them on schedule.
+        if (refusal.flag) {
+          flagged.push(refusal.flag);
+        }
+        skipped.push({ member_id: member.id, reason: refusal.reason });
+        continue;
+      }
+      const sent = await this.sendMemberNudge(
+        {
+          channel: reminderPolicy.channel,
+          recipient_member_ids: [member.id],
+          message: renderEngagementReminder(reminderPolicy.template, {
+            firstName: firstName(member.preferred_name || member.name),
+            lastActiveAt: engagement.last_active_at,
+          }),
+          ...(reminderPolicy.channel === "email" ? { subject: reminderPolicy.subject } : {}),
+          kind: "nudge",
+          title: reminderPolicy.subject,
+          tab: "myOnboarding",
+          // Important only where the policy escalates: escalateOnboardingFollowUp lifts important
+          // unread notifications onto the professor's desk, and a group that never escalates has no
+          // business putting anything there.
+          ...(reminderPolicy.escalate ? { important: true } : {}),
+        },
+        actor,
+        // No portal dedupe, unlike the outreach sweeps: each reminder here is a deliberate repeat of
+        // the same text an interval apart, and deduping it would file nothing, read as "not
+        // reached" below, and stall the count. A failed channel send is not retried in a loop
+        // either way -- the portal card was filed, so the pass is stamped.
+        audience === "alumni" ? { allowAlumni: true, alumniCalendarFallback: true } : {},
+      );
+      if (!sent.ok) {
+        skipped.push({ member_id: member.id, reason: sent.error.message });
+        continue;
+      }
+      skipped.push(...sent.payload.skipped);
+      // Counted only when the member was actually told something -- the channel send went out (or
+      // may have: see nudgeReachedMember) or a portal notification was filed. A member the funnel
+      // refused outright (not on the nudge list, the head professor) got nothing, and stamping them
+      // anyway would walk them up the count to an escalation about reminders they never received.
+      const reached =
+        nudgeReachedMember(sent.payload, member.id) ||
+        (sent.payload.portal_notified ?? []).includes(member.id);
+      if (!reached) {
+        continue;
+      }
+      dormant.push(member.id);
+      stamps.push(
+        { domain: "engagement_reminder", subjectId: member.id, memberId: member.id },
+        longTermReminderStamp(member.id),
+      );
     }
 
     this.stampNudgeLedger(stamps, nowIso);
+    const unclassified = this.unclassifiedReminderMembers();
     this.recordAudit({
       type: "members.disengagement_swept",
       actor,
@@ -18697,11 +19408,40 @@ export class AdminBotService {
         reminded: reminded.length,
         escalated: escalated.length,
         dormant: dormant.length,
+        dormant_escalated: dormantEscalated.length,
         skipped: skipped.length,
-        member_types: [...adminBotDormantChaseMemberTypes],
+        flagged: flagged.length,
+        ladder_member_types: [...adminBotDormantChaseMemberTypes],
+        policy_groups: adminBotEngagementAudiences.filter((group) => policy[group].enabled),
+        unclassified,
+        enforced: enforce,
+        // The preview, named, so the decision to switch the policy on can be checked afterwards
+        // against what it said it would do.
+        ...(enforce
+          ? {}
+          : {
+              would_remind: wouldRemind.map((entry) => entry.member_id),
+              would_escalate: wouldEscalate.map((entry) => entry.member_id),
+            }),
       },
     });
-    return { ok: true, status: 200, payload: { reminded, escalated, dormant, skipped } };
+    return {
+      ok: true,
+      status: 200,
+      payload: {
+        reminded,
+        escalated,
+        dormant,
+        dormant_escalated: dormantEscalated,
+        skipped,
+        flagged,
+        unclassified,
+        enforced: enforce,
+        ...(enforce
+          ? {}
+          : { preview: { would_remind: wouldRemind, would_escalate: wouldEscalate } }),
+      },
+    };
   }
 
   /**
@@ -18757,6 +19497,9 @@ export class AdminBotService {
     const nowIso = now.toISOString();
     const nudged: Array<{ member_id: string; open_steps: number; days_open: number }> = [];
     const skipped: AdminBotMemberNudgeSkip[] = [];
+    const policy = this.engagementPolicy();
+    const ledger = this.nudgeLedgerIndex();
+    const enforce = this.engagementEnforced();
 
     for (const member of this.store.listLabMembers()) {
       // The checklist is for people currently working in the lab. Chasing somebody who has left is
@@ -18780,6 +19523,18 @@ export class AdminBotService {
       }
       const lastNudged = onboarding?.last_nudged_at;
       if (lastNudged && daysBetween(lastNudged, now) < adminBotOnboardingRepeatChaseDays) {
+        continue;
+      }
+      // Only with the policy on (engagementEnforced); off, the checklist keeps its own clock alone.
+      const gate = enforce
+        ? this.longTermReminderGate(member, "onboarding_chase", { policy, ledger, now })
+        : ({ allowed: true } as const);
+      if (!gate.allowed) {
+        // Not stamped: the checklist's own clock stays where it was, so the next pass the cycle
+        // allows picks this member up rather than waiting another two months.
+        if (gate.reason !== "off") {
+          skipped.push({ member_id: member.id, reason: longTermReminderSkipReason(gate) });
+        }
         continue;
       }
       const sent = await this.sendMemberNudge(
@@ -18811,6 +19566,10 @@ export class AdminBotService {
       });
       nudged.push({ member_id: member.id, open_steps: open.length, days_open: daysOpen });
     }
+    this.stampNudgeLedger(
+      nudged.map((row) => longTermReminderStamp(row.member_id)),
+      nowIso,
+    );
 
     this.recordAudit({
       type: "onboarding.chased",
@@ -19391,6 +20150,7 @@ const SELF_PROFILE_EDITABLE_FIELDS = [
   "birthday",
   "whatsapp",
   "correspondence_email",
+  "gmail_forwarding_address",
   // What the member wants from the next merch order. Theirs to state and theirs to change, right
   // up until somebody places it.
   "merch_requests",
@@ -19577,6 +20337,32 @@ function serviceError<T>(status: number, message: string): AdminBotServiceRespon
 // often as it likes -- daily is fine, and gives a member who fills their profile in on day one a
 // prompt exit from the list -- but nobody is nudged about the same gap more than once per window.
 const MANDATORY_FIELDS_REMINDER_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000;
+
+function longTermReminderKey(memberId: string): string {
+  return `long_term_reminder|${memberId}|${memberId}`;
+}
+
+function longTermReminderStamp(memberId: string): {
+  domain: AdminBotNudgeDomain;
+  subjectId: string;
+  memberId: string;
+} {
+  return { domain: "long_term_reminder", subjectId: memberId, memberId };
+}
+
+/** Why the shared gate held a member back, in the words a sweep's `skipped` list uses. */
+function longTermReminderSkipReason(
+  gate: Extract<AdminBotLongTermReminderGate, { allowed: false }>,
+): string {
+  switch (gate.reason) {
+    case "unclassified":
+      return "member has no type, and this reminder needs one";
+    case "off":
+      return `reminder is off for ${gate.audience ?? "this group"}`;
+    case "cycle":
+      return "already sent a long-term reminder this cycle";
+  }
+}
 const WEEKLY_UPDATE_NUDGE_TITLE = "This week's paper update";
 // Eight days: the Sunday sweep asks about the week just ending, so its nudge stays up through the
 // following week and gives way to the next Sunday's.
@@ -19980,6 +20766,16 @@ function validateLabMember(
     const calendarEmailError = validateEmailFormat(member.calendar_email, "calendar email");
     if (calendarEmailError) {
       return calendarEmailError;
+    }
+  }
+  if (member.gmail_forwarding_address !== undefined) {
+    const address = member.gmail_forwarding_address;
+    const emailError = validateEmailFormat(address, "Gmail forwarding address");
+    if (emailError) {
+      return emailError;
+    }
+    if (address.trim() && !/@(?:gmail|googlemail)\.com$/iu.test(address.trim())) {
+      return "Gmail forwarding address must end in @gmail.com or @googlemail.com";
     }
   }
   if (member.collaborator_subgroup !== undefined) {
@@ -20755,6 +21551,23 @@ function normalizeVenueSources(sources: AdminBotVenueSource[]): AdminBotVenueSou
 }
 
 function validateSettings(settings: AdminBotSettingsInput): string | undefined {
+  if (
+    settings.activeness_enabled !== undefined &&
+    typeof settings.activeness_enabled !== "boolean"
+  ) {
+    return "activeness enabled must be true or false";
+  }
+  if (
+    settings.activeness_exempt_member_ids !== undefined &&
+    (!Array.isArray(settings.activeness_exempt_member_ids) ||
+      settings.activeness_exempt_member_ids.some((id) => typeof id !== "string"))
+  ) {
+    return "activeness exempt member ids must be a list of member ids";
+  }
+  const policyProblem = validateEngagementPolicyOverrides(settings.engagement_policy);
+  if (policyProblem) {
+    return policyProblem;
+  }
   if (
     settings.group_meeting_weekday !== undefined &&
     (!Number.isInteger(settings.group_meeting_weekday) ||

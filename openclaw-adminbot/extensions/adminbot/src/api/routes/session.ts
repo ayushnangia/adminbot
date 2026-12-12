@@ -6,7 +6,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { adminBotIsAdminOrAbove } from "../../contracts/actions.js";
-import { isApiTokenShaped, isPowerUserToken } from "../../workflows/identity/api-token-format.js";
+import { isApiTokenShaped } from "../../workflows/identity/api-token-format.js";
 import type {
   AdminBotAuthResponse,
   AdminBotMemberPrincipal,
@@ -92,7 +92,7 @@ export function sendAuthResult<T>(
 // Resolve a bearer once, including when an /auth handler asks for it again.
 const tokenPrincipals = new WeakMap<IncomingMessage, AdminBotMemberPrincipal>();
 
-/** Apply the pilot boundary before public, auth, and normal dispatch, including future routes. */
+/** Apply the CLI token boundary (scoped by the owner's web role) before public, auth, and normal dispatch, including future routes. */
 export async function authorizePersonalTokenRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -100,7 +100,7 @@ export async function authorizePersonalTokenRequest(
   url: URL,
 ): Promise<boolean> {
   const bearer = bearerToken(req);
-  if (!bearer || !isPowerUserToken(bearer)) return true;
+  if (!bearer || !isApiTokenShaped(bearer)) return true;
   const principal = await resolvePrincipal(req, ctx);
   if (principal?.kind !== "member" || principal.apiToken?.role !== "power_user") {
     sendJson(res, 401, { error: { message: "API token expired, revoked or ineligible" } });
@@ -109,6 +109,16 @@ export async function authorizePersonalTokenRequest(
   const admin = adminBotIsAdminOrAbove(principal.member.privilege_level);
   const op = pilotOperation(url.pathname, req.method, admin);
   if (op) {
+    if (
+      !admin &&
+      op.id === "post-reference-check-pdf" &&
+      url.searchParams.get("checker") === "gptzero"
+    ) {
+      sendJson(res, 403, {
+        error: { message: "The GPTZero check is a paid service: use the website." },
+      });
+      return false;
+    }
     if (!admin && op.path.startsWith("/papers/{papers_id}")) {
       // PUT creates a new project or rechecks authorship against the stored row
       // inside upsertOwnPaper. Every other operation requires an existing paper.
@@ -123,7 +133,9 @@ export async function authorizePersonalTokenRequest(
     return true;
   }
   sendJson(res, 403, {
-    error: { message: "Outside power_user access. Run adminbot whoami for allowed operations." },
+    error: {
+      message: "Outside CLI token access. Run adminbot permissions for allowed operations.",
+    },
   });
   return false;
 }
@@ -158,8 +170,7 @@ async function findPrincipal(
       if (cached) return cached;
       const resolved = await ctx.apiTokens.resolve(bearer, remoteIp(req, ctx.trustProxyHeaders));
       if (resolved.ok) {
-        if (resolved.principal.apiToken?.role === "power_user")
-          tokenPrincipals.set(req, resolved.principal);
+        tokenPrincipals.set(req, resolved.principal);
         return resolved.principal;
       }
       if (resolved.status === 429) {
