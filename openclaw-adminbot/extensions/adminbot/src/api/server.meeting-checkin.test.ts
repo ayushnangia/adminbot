@@ -50,7 +50,7 @@ type Lab = {
 
 const MEMBERS = [
   ["ada", "Ada Lovelace", "member"],
-  ["zhijing", "Zhijing Jin", "admin"],
+  ["zhijing", "Zhijing Jin", "maintainer"],
 ] as const;
 
 async function startLab(
